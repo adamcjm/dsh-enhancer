@@ -65,8 +65,9 @@ dsh plugin --profile <profile> add @adamcjm/dsh-enhancer
 }
 ```
 
-`npm test` 两部分都是零依赖自检：浏览器半侧在 `vm` 沙箱里用假 DOM 跑，Host 半侧用临时
-`DSH_HOME` 和 Node 风格的请求/响应假对象跑。测试**不会**真的拉起文件管理器。
+`npm test` 包含三组零依赖自检：浏览器半侧在 `vm` 沙箱里用假 DOM 跑（`test/verify.mjs`），
+Host 半侧用临时 `DSH_HOME` 和 Node 风格的请求/响应假对象跑（`test/host.mjs`），另有
+双主题 token/对比度检查（`test/theme.mjs`）。测试**不会**真的拉起文件管理器。
 
 ## 使用
 
@@ -125,21 +126,40 @@ dsh plugin --profile <profile> add @adamcjm/dsh-enhancer
 恢复父会话时会一并恢复同批的子会话条目。会话恢复到原工作区（工作区还在的话），否则按 cwd 重新归组。
 「清空回收站」只删 `$DSH_HOME/trash/sessions/*`，**永远不碰 DSH 自己的 `sessions/`**。
 
+## 主题
+
+注入 UI 的颜色全部来自 `@deepseek-ai/dsh-client-ui-theme@0.3.0-rc.2` 的 `--dsw-*` 语义 token。
+没有固定浅色/深色颜色、没有暗色专属 fallback，也不自行检测主题：DSH 把浅色、深色和跟随系统的
+结果解析到 `body` / `body[data-ds-dark-theme]` 的 CSS 变量上，所以运行中切换主题时，插件控件
+无需刷新页面或重新注册即可更新。
+
+覆盖范围包括：工作区菜单入口与隐藏工作区标记、侧栏底部按钮及数量徽标、回收站面板的行/复选框/
+空态/按钮、恢复通知、确认对话框及遮罩、内联错误提示、主要按钮与危险按钮。表面与文字通过 DSH 的
+label、layer、border、danger、warning 等语义 token 配对；主要按钮和数量徽标使用
+`--dsw-alias-button-primary-fill` 与 `--dsw-alias-label-primary-foreground`。
+
+`node test/theme.mjs`（已接入 `npm test`）会截取 `apply()` 实际注入的样式表，对其中每个引用的
+token 在 `test/fixtures/dsh-0.3.0-rc.2/theme/` 随仓库保存的 DSH 0.3.0-rc.2 主题表中核验，并在
+浅/深两套调色板下计算关键表面的 WCAG 对比度。本机存在可读的 0.3.0-rc.2 安装时，还会用安装的
+主题表核验 fixture 哈希。该测试是基于 token 与对比度的计算检查，不是基于截图的视觉回归测试。
+
 ## 实现原理
 
 - **隐藏**不碰 DOM：插件包装 `workspaces.list` 客户端模型（`getSnapshot`/`subscribe`），投影出过滤后的
   快照，侧边栏、搜索结果和 Hero 工作区选择器因此在一处统一生效。隐藏工作区名下的会话被并入一个
   *仅视图层* 的归档集合，避免自带分组把它们甩进 "Ungrouped" —— 归档集合本身不会被写入。
-- **菜单项**是 DOM 追加。DSH 0.2.1-rc 里工作区行菜单和视图选项菜单都是硬编码数组、没有 slot，
+- **菜单项**是 DOM 追加。DSH 0.3.0-rc.2 里工作区行菜单和视图选项菜单都是硬编码数组、没有 slot，
   所以插件克隆自带菜单项的 class 追加条目，并用 `MutationObserver` 在菜单打开后找到 portal。
-  会话菜单项和回收站 tab 则是**正规 slot**（`sidebar.workspaces.session.menu.item`、
-  `settings.plugins.tab`、`shell.overlay`），不是 DOM 注入。
+  会话菜单项、回收站 tab、侧栏底部动作和浮层则是**正规 slot**
+  （`sidebar.workspaces.session.menu.item`、`plugins.tab`、`sidebar.footer.action`、`shell.overlay`），
+  不是 DOM 注入。`plugins.tab` 取代 DSH 0.3 已移除的 `settings.plugins.tab`。
 - **Host 半侧**负责持久化状态和 `open-workspace` 动作。打开是 detach 的 `spawn`，
   `stdio: 'ignore'`，所以 HTTP 请求在启动器出现后立刻返回。
 - **回收站**不直接改 DSH 存储：先用公开的 registry API 清掉持久引用
   （`detachSession`、`unarchiveSession`、`unpinSession`），再把会话目录 rename 进回收站并写 manifest。
   会话靠 `$DSH_HOME/sessions/<group>/` 下名为 `<sessionId>` 的条目定位，所以 DSH 路径编码变化或改成
-  单文件布局时只会**失败关闭**，不会删错东西。
+  单文件布局时只会**失败关闭**，不会删错东西。恢复或清除之后，浏览器通过 `sessions.refresh()`
+  重新拉取会话列表（旧版 DSH 的 `sessions.refreshList()` 保留为回退）。
 
 ## 从 `@adamcjm/dsh-workspace-visibility` 升级
 
@@ -158,8 +178,14 @@ dsh plugin --profile <profile> add @adamcjm/dsh-enhancer
 
 ## 兼容性
 
-- DSH 0.2.1-rc 或更新（依赖 `workspaceRegistry` Host 服务、`workspaces.list` 客户端模型、
-  locale 服务和 `webServer` 路由载体）。
+- 声明并针对 DSH `0.3.0-rc.2` 验证：`"engines": { "dsh": "^0.3.0-rc.2" }`。按 SemVer 与
+  semver 7.x 的语义，该范围接受 `0.3.0-rc.2`、之后的 `0.3.0` 预发布版、`0.3.0` 以及后续
+  `0.3.x`；排除 `0.3.0-rc.1`、`0.2.x` 和 `0.4.0`。
+- 针对 0.3.0-rc.2 的兼容性核对覆盖：Host 服务 `workspaceRegistry`、`sessionPersistence`、
+  `sessionController`、`agents`、`webServer`；客户端模型 `workspaces.list`（含
+  `phase: 'ready'` 基线）、`sessions.list` 与 `sessions.refresh()`、locale 服务、slots API，
+  以及 `plugins.tab` / `sidebar.footer.action` / `shell.overlay` /
+  `sidebar.workspaces.session.menu.item` 插槽和 `--dsw-*` 主题 token。
 - Host 进程 Node.js 20+。
 - macOS / Windows / Linux。「打开文件夹」需要桌面会话；无头 Host 会返回 `open-failed`。
 - 打开动作发生在**提供页面的那个 Host** 上。Host 在远程时，文件管理器会开在远端（或失败），

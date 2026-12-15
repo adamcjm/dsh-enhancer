@@ -1,0 +1,22 @@
+{
+  "dshVersion": "0.3.0-rc.2",
+  "package": "@deepseek-ai/dsh-client-ui-theme",
+  "packageVersion": "0.3.0-rc.2",
+  "license": "MIT",
+  "source": "node_modules/@deepseek-ai/dsh-client-ui-theme/src/styles",
+  "copiedAt": "2026-12-15",
+  "files": {
+    "design-platform.css": {
+      "bytes": 30325,
+      "sha256": "df38e571f894c0afb7dac78f02c17fe9ab2b591e5027bcd872e81d4a243a7d06"
+    },
+    "base.css": {
+      "bytes": 1933,
+      "sha256": "803926ce39f5ea48b652021d06b6ca65c4acc7be2c5c4e19bd904ab1dabf0b67"
+    },
+    "gradient-shadow-text.css": {
+      "bytes": 15273,
+      "sha256": "b6e1e8387edbfa60ec03bb29aad7c01245c0adbd22229d5a6f2916caa7e7b427"
+    }
+  }
+}

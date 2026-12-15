@@ -10,6 +10,45 @@ menu enhancements without changing the package name again.
 
 ## [Unreleased]
 
+## [1.3.0] — 2026-12-15
+
+### Added
+
+- Declared DSH 0.3.0-rc.2 as the supported runtime with
+  `"engines": { "dsh": "^0.3.0-rc.2" }`. The range accepts `0.3.0-rc.2`, later `0.3.0`
+  prereleases, `0.3.0` and later `0.3.x` releases; it excludes `0.3.0-rc.1`, `0.2.x` and
+  `0.4.0`.
+- Light, dark and system-following theme support for the injected UI, driven entirely by the
+  semantic `--dsw-*` tokens defined by `@deepseek-ai/dsh-client-ui-theme@0.3.0-rc.2`.
+  Removed every dark-only fallback and fixed color from the stylesheet: workspace menu
+  entries, hidden-workspace marker, sidebar footer buttons, trash count badge, trash panel
+  rows/checkboxes/empty state/buttons, restore notices, confirmation dialogs and their mask,
+  inline errors, and primary/destructive buttons now use DSH layer, label, border, danger,
+  warning and primary-button tokens. Runtime theme switches update the styles without a page
+  reload or re-registration.
+- New `test/theme.mjs`, wired into `npm test`. It captures the actually injected stylesheet,
+  verifies every referenced `--dsw-*` token against the vendored, SHA-256-pinned DSH
+  0.3.0-rc.2 theme sheets in both palettes, rejects fallbacks, literal colors and dark-only
+  selectors, and computes WCAG contrast for key surfaces. When a readable 0.3.0-rc.2
+  installation is available it also checks the fixture against the installed sheets.
+  `test/verify.mjs` adds checks for the 0.3.0-rc.2 workspace snapshot readiness contract and
+  the `sessions.refresh()` / legacy `refreshList()` fallback.
+
+### Fixed
+
+- Moved the trash tab from the removed `settings.plugins.tab` slot to `plugins.tab`, the
+  contributed Plugins-page tab slot in DSH 0.3.0-rc.2.
+- Session list refresh after restore/purge now calls `sessions.refresh()` (DSH
+  0.3.0-rc.2) with `sessions.refreshList()` kept as a fallback for older builds.
+- Client-side pruning of hidden ids for deleted workspaces now recognizes the 0.3.0-rc.2
+  Workspace snapshot shape (`phase: 'ready'`, `state: 'idle'`) in addition to the legacy
+  `state: 'ready'`.
+
+### Changed
+
+- Bumped the package version to 1.3.0 and updated the English/Chinese README compatibility
+  and theme documentation.
+
 ## [1.2.6] — 2026-10-23
 
 ### Fixed

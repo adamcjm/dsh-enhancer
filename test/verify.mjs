@@ -596,7 +596,7 @@ equal('unknown menu text is ignored', t.menuKindFromText('Copy Session ID'), nul
     && dictionaries[0].ns === 'dsh-enhancer' && dictionaries[0].dict.zh && dictionaries[0].dict.en)
   check('apply registers the five trash slots', (() => {
     const names = registrations.map((item) => item.options && item.options.name).sort()
-    return names.join(',') === 'settings.plugins.tab,shell.overlay,shell.overlay,sidebar.footer.action,sidebar.workspaces.session.menu.item'
+    return names.join(',') === 'plugins.tab,shell.overlay,shell.overlay,sidebar.footer.action,sidebar.workspaces.session.menu.item'
   })(), JSON.stringify(registrations.map((item) => item.options && item.options.name)))
   check('Host state is projected onto the sidebar model', model.getSnapshot().items.length === 1
     && model.getSnapshot().items[0].workspaceId === 'w2')
@@ -610,6 +610,64 @@ equal('unknown menu text is ignored', t.menuKindFromText('Copy Session ID'), nul
   check('effect disposal restores the raw model', model.getSnapshot() === raw)
   check('effect disposal removes the stylesheet', loadedApply.document.getElementById('dsh-enhancer/style') === null)
   check('store.dispose effect is registered last', effects.map((e) => e.label).includes('dsh-enhancer: store'))
+}
+
+/* ------------------------------------------------------------------ *
+ * 7b. DSH 0.3.0-rc.2 client API compatibility                          *
+ * ------------------------------------------------------------------ */
+{
+  // 0.3.0-rc.2 exposes a ready Workspace baseline as { phase: 'ready', state: 'idle' }.
+  const host = makeHost({ hidden: ['w-gone', 'w1'], legacyCleanupDone: true })
+  const bridge = loadBundle({ host })
+  const test = bridge.exports.__test
+  const store = test.createStore()
+  store.applyRemoteState({ hidden: ['w-gone', 'w1'], showHidden: false, legacyCleanupDone: true })
+  const snapshot = {
+    phase: 'ready', state: 'idle', items: [{ workspaceId: 'w1', path: '/one', title: 'one', sessionIds: [] }],
+    archivedSessionIds: [], pinnedSessionIds: [],
+  }
+  const model = { getSnapshot() { return snapshot }, subscribe() { return () => {} } }
+  let pruneCalls = 0
+  const originalPrune = store.prune
+  store.prune = (valid) => { pruneCalls += 1; return originalPrune(valid) }
+  const originalGetSnapshot = model.getSnapshot
+  const dispose = test.installWorkspaceProjection(
+    { get: (name) => (name === 'workspaces' ? { list: model } : null) }, store, { warn() {} },
+  )
+  check('0.3 snapshot getSnapshot is wrapped', model.getSnapshot !== originalGetSnapshot)
+  model.getSnapshot()
+  await sleep(10)
+  check('a ready 0.3 Workspace baseline prunes stale hidden ids', pruneCalls === 1
+    && !store.isHidden('w-gone') && store.isHidden('w1'))
+  dispose()
+
+  const pendingStore = test.createStore()
+  pendingStore.applyRemoteState({ hidden: ['w1'], legacyCleanupDone: true })
+  const pendingModel = {
+    getSnapshot() { return { phase: 'pending', state: 'loading', items: [], archivedSessionIds: [], pinnedSessionIds: [] } },
+    subscribe() { return () => {} },
+  }
+  const disposePending = test.installWorkspaceProjection(
+    { get: (name) => (name === 'workspaces' ? { list: pendingModel } : null) }, pendingStore, { warn() {} },
+  )
+  pendingModel.getSnapshot()
+  await sleep(10)
+  check('a pending 0.3 Workspace baseline never prunes hidden ids', pendingStore.isHidden('w1'))
+  disposePending()
+
+  let refreshCalls = 0
+  let legacyCalls = 0
+  const refreshResult = test.refreshClientSessions({
+    refresh() { refreshCalls += 1; return Promise.resolve('fresh') },
+    refreshList() { legacyCalls += 1; return Promise.resolve('legacy') },
+  })
+  check('the 0.3 sessions.refresh() is preferred', refreshCalls === 1 && legacyCalls === 0
+    && (await refreshResult) === 'fresh')
+  const legacyResult = test.refreshClientSessions({
+    refreshList() { legacyCalls += 1; return Promise.resolve('legacy') },
+  })
+  check('the old refreshList() name remains a fallback', legacyCalls === 1 && (await legacyResult) === 'legacy')
+  check('a missing sessions service is a no-op', test.refreshClientSessions(null) === null)
 }
 
 /* ------------------------------------------------------------------ *

@@ -69,9 +69,10 @@ Point the profile at this checkout instead of the registry:
 }
 ```
 
-`npm test` runs both halves with zero dependencies: the browser half in a `vm` sandbox
-with a fake DOM, the Host half against a temp `DSH_HOME` and Node-style request/response
-fakes. The suite never launches the real file manager.
+`npm test` runs three zero-dependency suites: the browser half in a `vm` sandbox with a
+fake DOM (`test/verify.mjs`), the Host half against a temp `DSH_HOME` and Node-style
+request/response fakes (`test/host.mjs`), and the dual-theme token/contrast check
+(`test/theme.mjs`). The suite never launches the real file manager.
 
 ## Usage
 
@@ -141,6 +142,29 @@ re-attached to their original workspace when it still exists, otherwise re-group
 cwd. `Empty trash` only removes `$DSH_HOME/trash/sessions/*` — it never touches DSH's own
 `sessions/` directory.
 
+## Themes
+
+Every color in the injected UI is a DSH semantic `--dsw-*` token from
+`@deepseek-ai/dsh-client-ui-theme@0.3.0-rc.2`. There are no fixed light or dark colors, no
+dark-only fallbacks and no private theme detection: DSH resolves light, dark and system
+selection into the CSS variables on `body` / `body[data-ds-dark-theme]`, so changing the
+theme at runtime updates the plugin's controls without reloading the page or re-registering
+the plugin.
+
+Covered surfaces include the workspace menu entries and hidden-workspace marker, the sidebar
+footer button and its count badge, trash panel rows/checkboxes/empty state/buttons, restore
+notices, confirmation dialogs and their mask, inline errors, and primary/destructive buttons.
+Surfaces and copy are paired through DSH's label, layer, border, danger and warning tokens;
+primary buttons and the count badge use `--dsw-alias-button-primary-fill` with
+`--dsw-alias-label-primary-foreground`.
+
+`node test/theme.mjs` (part of `npm test`) captures the stylesheet that `apply()` really
+injects, checks every referenced token against the DSH 0.3.0-rc.2 theme sheets vendored in
+`test/fixtures/dsh-0.3.0-rc.2/theme/`, and computes WCAG contrast for the key surfaces in both
+palettes. When a readable local 0.3.0-rc.2 installation is present it also verifies the fixture
+hashes against the installed theme sheets. This is a computed token/contrast check, not a
+screenshot-based visual regression suite.
+
 ## How it works
 
 - **Hiding** never touches the DOM. The plugin wraps the `workspaces.list` client model
@@ -149,11 +173,12 @@ cwd. `Empty trash` only removes `$DSH_HOME/trash/sessions/*` — it never touche
   belonging to a hidden workspace are unioned into a *view-only* archived set so the shipped
   grouping cannot trail them into "Ungrouped" — nothing is written to the archive.
 - **Menu entries** are DOM additions. The shipped Workspace row menu and View options menu
-  are hardcoded arrays with no slot in DSH 0.2.1-rc, so the plugin appends entries that clone
-  the shipped item's own classes. A `MutationObserver` finds the menu portal after it opens.
-  The session menu entry and the trash tab are **real slots**
-  (`sidebar.workspaces.session.menu.item`, `settings.plugins.tab`, `shell.overlay`), not DOM
-  injections.
+  are hardcoded arrays with no slot in DSH 0.3.0-rc.2, so the plugin appends entries that
+  clone the shipped item's own classes. A `MutationObserver` finds the menu portal after it
+  opens. The session menu entry, trash tab, sidebar footer action and overlays are **real
+  slots** (`sidebar.workspaces.session.menu.item`, `plugins.tab`, `sidebar.footer.action`,
+  `shell.overlay`), not DOM injections. `plugins.tab` replaces the `settings.plugins.tab` slot
+  removed in DSH 0.3.
 - **The Host half** owns the durable state and the `open-workspace` action. Opening is a
   detached `spawn` with `stdio: 'ignore'`, so the HTTP request resolves as soon as the
   launcher exists.
@@ -162,7 +187,9 @@ cwd. `Empty trash` only removes `$DSH_HOME/trash/sessions/*` — it never touche
   `unpinSession`), then renames the session directory into the trash and writes the
   manifest. A session is located by matching the `<sessionId>` entry name inside
   `$DSH_HOME/sessions/<group>/`, so a change in DSH's path encoding or a switch to a
-  single-file layout fails closed instead of deleting the wrong thing.
+  single-file layout fails closed instead of deleting the wrong thing. After restore or
+  purge the browser re-pulls the session list through `sessions.refresh()` (with the retired
+  `sessions.refreshList()` kept as a fallback for older DSH builds).
 
 ## Upgrading from `@adamcjm/dsh-workspace-visibility`
 
@@ -183,8 +210,15 @@ Migration details:
 
 ## Compatibility
 
-- DSH 0.2.1-rc or newer (`workspaceRegistry` Host service, `workspaces.list` client model,
-  locale service, `webServer` route carrier).
+- DSH `0.3.0-rc.2` is the declared and verified target:
+  `"engines": { "dsh": "^0.3.0-rc.2" }`. Per SemVer/semver 7.x that range accepts
+  `0.3.0-rc.2`, later `0.3.0` prereleases, `0.3.0` and later `0.3.x` releases; it excludes
+  `0.3.0-rc.1`, `0.2.x` and `0.4.0`.
+- Compatibility work for 0.3.0-rc.2: Host services `workspaceRegistry`, `sessionPersistence`,
+  `sessionController`, `agents` and `webServer`; client model `workspaces.list` (including its
+  `phase: 'ready'` baseline), `sessions.list` plus `sessions.refresh()`, locale service, slots
+  API and the `plugins.tab` / `sidebar.footer.action` / `shell.overlay` /
+  `sidebar.workspaces.session.menu.item` slots; `--dsw-*` theme tokens.
 - Node.js 20+ in the Host process.
 - macOS, Windows and Linux. "Open folder" requires a desktop session; on a headless Host the
   route answers with `open-failed`.
