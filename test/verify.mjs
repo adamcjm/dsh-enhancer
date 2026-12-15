@@ -936,6 +936,15 @@ equal('unknown menu text is ignored', t.menuKindFromText('Copy Session ID'), nul
   const panelJson = JSON.stringify(panelTree)
   check('the panel renders the root entry', panelJson.includes('Alpha'))
   check('the panel does not list a cascaded child as a root row', !panelJson.includes('"Child"'))
+  const panelChildren = Array.isArray(panelTree.children) ? panelTree.children.filter(Boolean) : []
+  const listNode = panelChildren.find((child) => child.props && child.props.className === 'dsh-enh-trash-list')
+  const footNode = panelChildren.find((child) => child.props && child.props.className === 'dsh-enh-trash-foot')
+  check('the trash list lives in its own scroll container, not in the shrinking modal panel itself',
+    listNode !== undefined && JSON.stringify(listNode).includes('Alpha') && !JSON.stringify(listNode).includes('清空回收站'))
+  check('the empty-trash footer is a separate direct sibling of the scrollable list',
+    footNode !== undefined && JSON.stringify(footNode).includes('清空回收站')
+      && panelTree.children.includes(listNode) && panelTree.children.includes(footNode)
+      && panelTree.children.indexOf(footNode) === panelTree.children.indexOf(listNode) + 1)
 
   ui.toggleSelect('e1')
   equal('toggleSelect selects one entry', store.getSnapshot().selected, ['e1'])

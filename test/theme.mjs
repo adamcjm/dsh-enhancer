@@ -455,6 +455,7 @@ const requiredSelectors = [
   '.dsh-enh-overlay', '.dsh-enh-dialog', '.dsh-enh-dialog-body', '.dsh-enh-dialog-error',
   '.dsh-enh-dialog-note', '.dsh-enh-footer-button', '.dsh-enh-footer-badge', '.dsh-enh-icon-button',
   '.dsh-enh-ws-done-dot', '.dsh-enh-ws-done-dot::after',
+  '.dsh-enh-trash-list',
 ]
 const absentSelectors = requiredSelectors.filter((selector) => !ruleBySelector.has(selector))
 check('all public UI class selectors remain present', absentSelectors.length === 0, absentSelectors.join(', '))
@@ -481,6 +482,19 @@ for (const [selector, property, expected] of [
 check('session-row blue dot styles and halo are removed',
   !css.includes('dsh-enh-unread-dot') && ruleBySelector.get('.dsh-enh-ws-done-dot')?.declarations['box-shadow'] === undefined
     && css.includes('.dsh-enh-ws-done-dot'))
+// The modal panel itself must not scroll: only the list scrolls, while the
+// header, notice and the empty-trash footer stay fixed inside the dialog.
+check('the modal trash panel clips its content and is a shrinkable flex column',
+  declaration('.dsh-enh-trash-modal .dsh-enh-trash-panel', 'flex') === '1 1 auto'
+    && declaration('.dsh-enh-trash-modal .dsh-enh-trash-panel', 'overflow') === 'hidden'
+    && declaration('.dsh-enh-trash-modal .dsh-enh-trash-panel', 'min-height') === '0')
+check('only the trash list owns vertical scrolling in the modal',
+  declaration('.dsh-enh-trash-modal .dsh-enh-trash-list', 'flex') === '1 1 auto'
+    && declaration('.dsh-enh-trash-modal .dsh-enh-trash-list', 'overflow-y') === 'auto'
+    && declaration('.dsh-enh-trash-modal .dsh-enh-trash-list', 'min-height') === '0'
+    && declaration('.dsh-enh-trash-list', 'display') === 'flex')
+check('the modal header, notice and empty-trash footer never shrink away',
+  declaration('.dsh-enh-trash-modal .dsh-enh-trash-head,.dsh-enh-trash-modal .dsh-enh-trash-foot,.dsh-enh-trash-modal .dsh-enh-notice', 'flex') === 'none')
 
 /* ------------------------------------------------------------------ *
  * 5. Evaluate real light / dark colors and contrast                    *

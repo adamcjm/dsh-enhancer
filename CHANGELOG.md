@@ -10,6 +10,17 @@ menu enhancements without changing the package name again.
 
 ## [Unreleased]
 
+## [1.6.1] — 2026-12-15
+
+### Fixed
+
+- In the floating Trash modal, the **Empty trash (N)** footer now stays fixed at
+  the bottom of the dialog instead of scrolling with the list. The modal panel
+  clips its content and only the new `.dsh-enh-trash-list` container scrolls;
+  the header and restore notice also stay fixed. The Plugins-page Trash tab
+  reuses the same list container without forcing nested scrolling. Added DOM
+  structure checks and CSS contract checks for the fixed footer.
+
 ## [1.6.0] — 2026-12-15
 
 ### Changed

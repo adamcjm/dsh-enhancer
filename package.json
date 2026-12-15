@@ -1,6 +1,6 @@
 {
   "name": "@adamcjm/dsh-enhancer",
-  "version": "1.6.0",
+  "version": "1.6.1",
   "description": "Quality-of-life enhancements for the DSH workspace sidebar: hide or restore workspaces, open workspace folders, move sessions to a restorable trash with workspace-scoped multi-select batch deletion, and mark workspaces with DSH's native-style green done dot while they contain completed-unread main sessions.",
   "type": "module",
   "main": "lib/index.js",

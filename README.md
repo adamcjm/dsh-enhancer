@@ -142,7 +142,8 @@ title, workspace, age, size and child count. Tick the entries you want, then:
 Restoring a parent also restores the child entries created with it. Restored sessions are
 re-attached to their original workspace when it still exists, otherwise re-grouped by their
 cwd. `Empty trash` only removes `$DSH_HOME/trash/sessions/*` — it never touches DSH's own
-`sessions/` directory.
+`sessions/` directory. In the floating Trash panel only the session list scrolls; the
+**Empty trash (N)** footer stays fixed at the bottom of the dialog.
 
 ### Select and delete several sessions
 
