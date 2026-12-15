@@ -10,6 +10,43 @@ menu enhancements without changing the package name again.
 
 ## [Unreleased]
 
+## [1.6.2] — 2026-12-15
+
+### Fixed
+
+- Permanently deleted sessions no longer reappear under **Ungrouped** after
+  **Delete permanently** or **Empty trash**. DSH keeps opened sessions alive
+  in the Host registry and still returns them from `session.list` after their
+  files move to trash; the previous client-only filter disappeared together
+  with the last trash entry. The Host now persists tombstones for every
+  permanently removed session (including cascaded children, excluding
+  orphaned children left on disk) as `purgedSessionIds` in the synced state
+  file, and the `sessions.list` projection unions them with current trash
+  entries. Tombstones survive reloads, Host restarts and Desktop/web state
+  sync; restoring clears matching tombstones. Up to 5,000 tombstones are kept
+  (oldest trimmed first).
+- Session refresh after trash mutations is now race-free against DSH's
+  single-flight `sessions.refresh()`: the plugin waits for the first pull to
+  settle and starts one new pull, so a request begun before the mutation can
+  no longer win. Trash entries are still cleared only after that fresh pull,
+  and an optimistic tombstone closes the remaining window.
+- `/trash/purge` and `/trash/empty` now return `removedSessionIds`; the client
+  controller accepts `rememberPurged` / `forgetPurged` hooks, and the
+  projection subscribes to the tombstone store. Design and acceptance criteria
+  are recorded in `docs/ghost-sessions.md`.
+- Serialized all mutating trash file operations and their tombstone writes
+  under one cross-process owner-token trash lock (`trash-lock → state-lock`),
+  so a concurrent restore and purge can no longer leave files restored while
+  a tombstone hides them; busy locks answer `trash-busy` instead of proceeding
+  unserialized.
+- `pruneStale()` now re-reads the disk state under the state lock before
+  persisting, so an un-polled Host cannot overwrite another Host's new
+  tombstone.
+- Structured partial restore/purge responses (`HTTP 200`, `ok:false`,
+  non-empty `failed[]`) are accepted by the client instead of becoming a
+  transport error: successful tombstones are updated, the list refreshes, and
+  the partial-failure notice is preserved.
+
 ## [1.6.1] — 2026-12-15
 
 ### Fixed

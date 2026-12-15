@@ -129,6 +129,7 @@ function mount(options = {}) {
   if (options.injectOpener !== false) {
     baseCtx.openWorkspaceFolder = options.openWorkspaceFolder ?? (async (workspacePath) => { opened.push(workspacePath) })
   }
+  if (typeof options.trashBarrier === 'function') baseCtx.dshEnhancerTrashBarrier = options.trashBarrier
   /**
    * A real Cordis context is a proxy that throws when a plugin reads a service
    * it was not injected with; the proxy mirrors that so such a read fails here
@@ -701,6 +702,9 @@ try {
     check('the orphaned child stays on disk', await stat(childDir.dir).then(() => true, () => false))
     const purged = JSON.parse((await call(instance.route, 'POST', '/trash/purge', { entryIds: [moved.entry.entryId] })).body)
     check('purge answers ok', purged.ok === true, JSON.stringify(purged))
+    equal('purge reports the tombstoned session id', purged.removedSessionIds, [parent])
+    equal('an orphaned session that was not purged is not tombstoned',
+      JSON.parse((await call(instance.route, 'GET', '/state')).body).purgedSessionIds, [parent])
     equal('the trash is empty after purging', JSON.parse((await call(instance.route, 'GET', '/trash')).body).entries.length, 0)
     instance.dispose()
   }
@@ -717,8 +721,143 @@ try {
     await call(instance.route, 'POST', '/trash/move', { sessionId: one })
     const emptied = JSON.parse((await call(instance.route, 'POST', '/trash/empty', {})).body)
     equal('empty reports one removed entry', emptied.removed, 1)
+    equal('empty reports the tombstoned session id', emptied.removedSessionIds, [one])
+    equal('empty persists the tombstone in the state API',
+      JSON.parse((await call(instance.route, 'GET', '/state')).body).purgedSessionIds, [one])
+    equal('the tombstone is on disk',
+      JSON.parse(await readFile(stateAt(dir), 'utf8')).purgedSessionIds, [one])
     equal('the trash is empty after emptying', JSON.parse((await call(instance.route, 'GET', '/trash')).body).entries.length, 0)
     check('an untouched session is still on disk', await stat(keepDir.dir).then(() => true, () => false))
+    instance.dispose()
+  }
+
+  // Z. Purging a cascaded parent tombstones parent and child; tombstones are
+  //    reloadable, idempotent, and removable (the restore/reuse path).
+  {
+    const dir = await caseDir('case-trash-tombstones')
+    process.env.DSH_HOME = dir
+    const parent = 'sess-purge-parent'
+    const child = 'sess-purge-child'
+    await makeSession(dir, parent)
+    await makeSession(dir, child)
+    const rows = [
+      { sessionId: parent, title: 'Parent', cwd: '/Users/adam/demo' },
+      { sessionId: child, title: 'Child', parentSessionId: parent, cwd: '/Users/adam/demo' },
+    ]
+    const instance = mount({ registry: makeWorkspaceRegistry([]), ...makeSessionServices(rows) })
+    const moved = JSON.parse((await call(instance.route, 'POST', '/trash/move', { sessionId: parent, includeChildren: true })).body)
+    const purged = JSON.parse((await call(instance.route, 'POST', '/trash/purge', { entryIds: [moved.entry.entryId] })).body)
+    equal('cascaded purge reports every removed session id', purged.removedSessionIds.slice().sort(), [child, parent].sort())
+    equal('cascaded purge persists both tombstones',
+      JSON.parse(await readFile(stateAt(dir), 'utf8')).purgedSessionIds.slice().sort(), [child, parent].sort())
+    const again = JSON.parse((await call(instance.route, 'POST', '/mutate', {
+      type: 'addPurgedSessions', sessionIds: [parent, parent, ''],
+    })).body)
+    equal('adding an existing tombstone is idempotent', again.purgedSessionIds.slice().sort(), [child, parent].sort())
+    const partial = JSON.parse((await call(instance.route, 'POST', '/mutate', {
+      type: 'removePurgedSessions', sessionIds: [parent],
+    })).body)
+    equal('removePurgedSessions removes only the named tombstone', partial.purgedSessionIds, [child])
+    const missing = await call(instance.route, 'POST', '/mutate', { type: 'addPurgedSessions', sessionIds: [] })
+    check('an empty tombstone payload answers 400', missing.statusCode === 400, String(missing.statusCode))
+    instance.dispose()
+    const reloaded = mount({ registry: makeWorkspaceRegistry([]) })
+    equal('tombstones reload from disk after a Host restart',
+      JSON.parse((await call(reloaded.route, 'GET', '/state')).body).purgedSessionIds, [child])
+    reloaded.dispose()
+  }
+
+  // Z2. The durable tombstone list keeps the newest 5,000 ids.
+  {
+    const dir = await caseDir('case-tombstone-cap')
+    process.env.DSH_HOME = dir
+    const instance = mount({ registry: makeWorkspaceRegistry([]) })
+    const ids = Array.from({ length: 5005 }, (_, index) => 'g' + index)
+    const capped = JSON.parse((await call(instance.route, 'POST', '/mutate', {
+      type: 'addPurgedSessions', sessionIds: ids,
+    })).body)
+    equal('tombstones are capped at 5,000', capped.purgedSessionIds.length, 5000)
+    check('the newest tombstones are kept', capped.purgedSessionIds[0] === 'g5'
+      && capped.purgedSessionIds[4999] === 'g5004')
+    instance.dispose()
+  }
+
+  // Z3. A stale Host prune must not overwrite a tombstone written by another
+  //     Host process that this one has not polled yet.
+  {
+    const dir = await caseDir('case-tombstone-prune-race')
+    process.env.DSH_HOME = dir
+    const initial = {
+      version: 1,
+      hidden: ['w-stale'],
+      purgedSessionIds: [],
+      showHidden: false,
+      legacyCleanupDone: false,
+      updatedAt: null,
+    }
+    await writeFile(stateAt(dir), JSON.stringify(initial), 'utf8')
+    const hostA = mount({ registry: makeWorkspaceRegistry([]) })
+    const hostB = mount({ registry: makeWorkspaceRegistry([]) })
+    // Seed B's in-memory state from disk without triggering a prune or write.
+    const seeded = JSON.parse((await call(hostB.route, 'POST', '/mutate', { type: 'setShowHidden', value: false })).body)
+    equal('host B seeded its local state before host A writes', seeded.hidden, ['w-stale'])
+    const wrote = JSON.parse((await call(hostA.route, 'POST', '/mutate', {
+      type: 'addPurgedSessions', sessionIds: ['ghost-live'],
+    })).body)
+    equal('host A persisted the tombstone', wrote.purgedSessionIds, ['ghost-live'])
+    // B's GET /state runs pruneStale against its old snapshot.
+    const pruned = JSON.parse((await call(hostB.route, 'GET', '/state')).body)
+    equal('B prunes its stale hidden workspace', pruned.hidden, [])
+    equal('B merges the other Host tombstone instead of overwriting it', pruned.purgedSessionIds, ['ghost-live'])
+    const onDisk = JSON.parse(await readFile(stateAt(dir), 'utf8'))
+    equal('the tombstone survives B writing the pruned state', onDisk.purgedSessionIds, ['ghost-live'])
+    hostA.dispose()
+    hostB.dispose()
+  }
+
+  // Z4. Restore cannot interleave with an in-progress purge. The barrier pauses
+  //     purge after it read the manifest (and while it owns the trash lock);
+  //     the restore must wait, then fail with entry-not-found.
+  {
+    const dir = await caseDir('case-trash-lock-race')
+    process.env.DSH_HOME = dir
+    const sid = 'sess-lock-race'
+    const made = await makeSession(dir, sid)
+    let signalEntered
+    const entered = new Promise((resolve) => { signalEntered = resolve })
+    let releasePurge
+    const hold = new Promise((resolve) => { releasePurge = resolve })
+    let paused = false
+    const instance = mount({
+      registry: makeWorkspaceRegistry([]),
+      ...makeSessionServices([{ sessionId: sid, cwd: '/Users/adam/demo' }]),
+      trashBarrier: async (stage) => {
+        if (stage !== 'purge:after-manifest' || paused) return
+        paused = true
+        signalEntered()
+        await hold
+      },
+    })
+    const moved = JSON.parse((await call(instance.route, 'POST', '/trash/move', { sessionId: sid })).body)
+    const purgePromise = call(instance.route, 'POST', '/trash/purge', { entryIds: [moved.entry.entryId] })
+    await entered
+    let restoreFinished = false
+    const restorePromise = call(instance.route, 'POST', '/trash/restore', { entryIds: [moved.entry.entryId] })
+      .then((response) => { restoreFinished = true; return response })
+    await sleep(80)
+    check('a restore waits while purge owns the shared trash lock', restoreFinished === false)
+    releasePurge()
+    const [purgeResponse, restoreResponse] = await Promise.all([purgePromise, restorePromise])
+    const purgeBody = JSON.parse(purgeResponse.body)
+    const restoreBody = JSON.parse(restoreResponse.body)
+    check('purge completes first and tombstones the session', purgeBody.ok === true
+      && JSON.stringify(purgeBody.removedSessionIds) === JSON.stringify([sid]))
+    check('the waiting restore reports entry-not-found instead of restoring',
+      restoreBody.ok === false && restoreBody.restored.length === 0
+        && restoreBody.failed.length === 1 && restoreBody.failed[0].error === 'entry-not-found')
+    check('the session files are not resurrected by the race', await stat(made.dir).then(() => false, () => true))
+    equal('the purge tombstone remains the final state',
+      JSON.parse((await call(instance.route, 'GET', '/state')).body).purgedSessionIds, [sid])
     instance.dispose()
   }
 } finally {

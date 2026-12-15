@@ -262,6 +262,7 @@ function makeHost(options = {}) {
   const state = {
     version: 1,
     hidden: Array.isArray(options.hidden) ? [...options.hidden] : [],
+    purgedSessionIds: Array.isArray(options.purgedSessionIds) ? [...options.purgedSessionIds] : [],
     showHidden: options.showHidden === true,
     legacyCleanupDone: options.legacyCleanupDone === true,
     updatedAt: null,
@@ -288,6 +289,13 @@ function makeHost(options = {}) {
       state.showHidden = mutation.value === true
     } else if (mutation.type === 'setLegacyCleanupDone') {
       state.legacyCleanupDone = mutation.value === true
+    } else if (mutation.type === 'addPurgedSessions' && Array.isArray(mutation.sessionIds)) {
+      const purged = new Set(state.purgedSessionIds)
+      for (const id of mutation.sessionIds) purged.add(id)
+      state.purgedSessionIds = Array.from(purged)
+    } else if (mutation.type === 'removePurgedSessions' && Array.isArray(mutation.sessionIds)) {
+      const removed = new Set(mutation.sessionIds)
+      state.purgedSessionIds = state.purgedSessionIds.filter((id) => !removed.has(id))
     }
     broadcast()
     return state
@@ -330,24 +338,40 @@ function makeHost(options = {}) {
     if (url === TRASH_RESTORE_URL && method === 'POST') {
       const body = JSON.parse(init.body)
       trash.calls.push('restore:' + body.entryIds.join(','))
+      const failedIds = new Set(Array.isArray(trash.restoreFailures) ? trash.restoreFailures : [])
+      const restored = body.entryIds
+        .filter((id) => !failedIds.has(id))
+        .map((id) => ({ entryId: id, sessionId: 's-' + id }))
+      const failed = body.entryIds
+        .filter((id) => failedIds.has(id))
+        .map((id) => ({ entryId: id, error: 'entry-not-found' }))
       return {
         ok: true,
         status: 200,
         json: async () => ({
-          ok: true,
-          restored: body.entryIds.map((id) => ({ entryId: id, sessionId: 's-' + id })),
-          failed: [],
+          ok: failed.length === 0,
+          restored,
+          failed,
         }),
       }
     }
     if (url === TRASH_PURGE_URL && method === 'POST') {
       const body = JSON.parse(init.body)
       trash.calls.push('purge:' + body.entryIds.join(','))
-      return { ok: true, status: 200, json: async () => ({ ok: true, purged: [], failed: [] }) }
+      const failedIds = new Set(Array.isArray(trash.purgeFailures) ? trash.purgeFailures : [])
+      const purgedEntryIds = new Set(body.entryIds.filter((id) => !failedIds.has(id)))
+      const removedSessionIds = trash.entries
+        .filter((entry) => purgedEntryIds.has(entry.entryId) || purgedEntryIds.has(entry.parentEntryId))
+        .map((entry) => entry.sessionId)
+      const failed = body.entryIds
+        .filter((id) => failedIds.has(id))
+        .map((id) => ({ entryId: id, error: 'purge-failed' }))
+      return { ok: true, status: 200, json: async () => ({ ok: failed.length === 0, purged: [], failed, removedSessionIds }) }
     }
     if (url === TRASH_EMPTY_URL && method === 'POST') {
       trash.calls.push('empty')
-      return { ok: true, status: 200, json: async () => ({ ok: true, removed: 1 }) }
+      const removedSessionIds = trash.entries.map((entry) => entry.sessionId)
+      return { ok: true, status: 200, json: async () => ({ ok: true, removed: 1, removedSessionIds }) }
     }
     if (url === OPEN_URL && method === 'POST') {
       const body = JSON.parse(init.body)
@@ -450,12 +474,15 @@ check('no localStorage persistence helpers remain', t.parseStored === undefined 
  * 2. Host payload normalization                                        *
  * ------------------------------------------------------------------ */
 equal('normalizeRemoteState(junk) is empty', t.normalizeRemoteState(null), {
-  hidden: [], showHidden: false, legacyCleanupDone: false,
+  hidden: [], purgedSessionIds: [], showHidden: false, legacyCleanupDone: false,
 })
 equal('normalizeRemoteState dedupes and validates ids', t.normalizeRemoteState({
-  hidden: ['a', '', null, 7, 'a', 'b'], showHidden: true, legacyCleanupDone: false,
-}), { hidden: ['a', 'b'], showHidden: true, legacyCleanupDone: false })
+  hidden: ['a', '', null, 7, 'a', 'b'],
+  purgedSessionIds: ['s1', '', null, 's1', 's2'],
+  showHidden: true, legacyCleanupDone: false,
+}), { hidden: ['a', 'b'], purgedSessionIds: ['s1', 's2'], showHidden: true, legacyCleanupDone: false })
 equal('normalizeRemoteState keeps the cleanup flag', t.normalizeRemoteState({ legacyCleanupDone: true }).legacyCleanupDone, true)
+equal('normalizeRemoteState tolerates a state without tombstones', t.normalizeRemoteState({ hidden: ['w1'] }).purgedSessionIds, [])
 
 /* ------------------------------------------------------------------ *
  * 3. Snapshot projection                                               *
@@ -754,6 +781,31 @@ equal('unknown menu text is ignored', t.menuKindFromText('Copy Session ID'), nul
   })
   check('the old refreshList() name remains a fallback', legacyCalls === 1 && (await legacyResult) === 'legacy')
   check('a missing sessions service is a no-op', test.refreshClientSessions(null) === null)
+
+  let freshCalls = 0
+  let releaseStale
+  const stalePull = new Promise((resolve) => { releaseStale = resolve })
+  const freshResult = test.refreshClientSessionsFresh({
+    refresh() {
+      freshCalls += 1
+      return freshCalls === 1 ? stalePull : Promise.resolve('post-mutation')
+    },
+  })
+  await sleep(10)
+  check('a fresh refresh waits for the in-flight pull before starting another', freshCalls === 1)
+  releaseStale('stale')
+  check('the second pull starts only after the first settles and wins',
+    (await freshResult) === 'post-mutation' && freshCalls === 2)
+
+  let rejectedCalls = 0
+  const afterReject = await test.refreshClientSessionsFresh({
+    refresh() {
+      rejectedCalls += 1
+      return rejectedCalls === 1 ? Promise.reject(new Error('stale failure')) : Promise.resolve('recovered')
+    },
+  })
+  check('a failed first pull still gets a fresh post-mutation retry', rejectedCalls === 2 && afterReject === 'recovered')
+  check('fresh refresh is a no-op without a refresh-capable service', test.refreshClientSessionsFresh(null) === null)
 }
 
 /* ------------------------------------------------------------------ *
@@ -1061,6 +1113,78 @@ equal('unknown menu text is ignored', t.menuKindFromText('Copy Session ID'), nul
   off()
   dispose()
   check('dispose restores the original model', model.getSnapshot() === raw)
+}
+
+/* ------------------------------------------------------------------ *
+ * 10b. Durable tombstones for permanently-deleted live sessions        *
+ * ------------------------------------------------------------------ */
+{
+  const store = t.createStore()
+  const mutations = []
+  const offSink = store.setMutationSink((mutation) => { mutations.push(mutation) })
+  const stateListeners = []
+  const offState = store.subscribe(() => { stateListeners.push(1) })
+  check('a fresh store carries no tombstones', store.purgedIds().length === 0 && store.isPurged('g1') === false)
+  check('addPurged dedupes ids, notifies and emits one incremental mutation',
+    store.addPurged(['g1', '', 'g1', 'g2']) === true
+      && JSON.stringify(store.purgedIds()) === JSON.stringify(['g1', 'g2'])
+      && JSON.stringify(mutations[0]) === JSON.stringify({ type: 'addPurgedSessions', sessionIds: ['g1', 'g2'] })
+      && stateListeners.length === 1)
+  check('adding an already-purged id is a no-op', store.addPurged(['g1']) === false && mutations.length === 1)
+  check('remote state replaces tombstones authoritatively',
+    store.applyRemoteState({ hidden: [], purgedSessionIds: ['g2', 'g3'], showHidden: false, legacyCleanupDone: false }) === true
+      && JSON.stringify(store.purgedIds()) === JSON.stringify(['g2', 'g3']))
+  check('an identical remote state does not repaint', store.applyRemoteState({
+    hidden: [], purgedSessionIds: ['g2', 'g3'], showHidden: false, legacyCleanupDone: false,
+  }) === false)
+  check('removePurged emits one incremental mutation',
+    store.removePurged(['g2', 'missing']) === true
+      && JSON.stringify(store.purgedIds()) === JSON.stringify(['g3'])
+      && JSON.stringify(mutations[mutations.length - 1]) === JSON.stringify({ type: 'removePurgedSessions', sessionIds: ['g2'] }))
+  offSink()
+  offState()
+
+  let raw = {
+    phase: 'ready',
+    ids: ['s-live', 's-keep'],
+    byId: { 's-live': { sessionId: 's-live' }, 's-keep': { sessionId: 's-keep' } },
+  }
+  let modelNotified = 0
+  const model = {
+    getSnapshot() { return raw },
+    subscribe() { return () => {} },
+  }
+  const trashStore = t.createTrashStore()
+  const ghostStore = t.createStore()
+  const dispose = t.installTrashProjection(
+    { get: (name) => (name === 'sessions' ? { list: model } : null) },
+    trashStore,
+    { warn() {}, purgedStore: ghostStore },
+  )
+  trashStore.set({ entries: [{ entryId: 'e1', sessionId: 's-live' }] })
+  equal('a trashed live session is hidden while its trash entry exists', model.getSnapshot().ids, ['s-keep'])
+  trashStore.set({ entries: [] })
+  equal('clearing trash without a tombstone re-exposes the live Host ghost', model.getSnapshot().ids, ['s-live', 's-keep'])
+  const offNotify = model.subscribe(() => { modelNotified += 1 })
+  ghostStore.addPurged(['s-live'])
+  equal('a durable tombstone hides the ghost even after the trash entry is gone', model.getSnapshot().ids, ['s-keep'])
+  check('tombstone changes reach sessions.list subscribers', modelNotified === 1)
+  offNotify()
+  raw = {
+    phase: 'ready',
+    ids: ['s-live', 's-keep', 's-new'],
+    byId: {
+      's-live': { sessionId: 's-live' },
+      's-keep': { sessionId: 's-keep' },
+      's-new': { sessionId: 's-new' },
+    },
+  }
+  equal('a fresh raw snapshot after refresh is still filtered by the tombstone', model.getSnapshot().ids, ['s-keep', 's-new'])
+  ghostStore.removePurged(['s-live'])
+  equal('clearing a tombstone lets an intentionally restored/reused session show again',
+    model.getSnapshot().ids, ['s-live', 's-keep', 's-new'])
+  dispose()
+  check('dispose restores the raw sessions model', model.getSnapshot() === raw)
 }
 
 /* ------------------------------------------------------------------ *
@@ -1551,6 +1675,132 @@ const msTranslate = (key, vars) => {
   await sleep(20)
   check('single delete still sends its original request shape',
     moveCalls().slice(-1).join('') === 'move:solo:false' && moveBodies().slice(-1)[0].displayTitle === 'Solo' && dialog() === null)
+}
+
+/* ------------------------------------------------------------------ *
+ * 12b. Trash controller wires tombstones on purge/empty and clears
+ *      them on restore, so a live Host ghost never resurfaces.
+ * ------------------------------------------------------------------ */
+{
+  const host = makeHost()
+  const bridge = loadBundle({ host })
+  const test = bridge.exports.__test
+  const store = test.createStore()
+  const trashStore = test.createTrashStore()
+  const mutations = []
+  const offSink = store.setMutationSink((mutation) => { mutations.push(mutation) })
+  const ui = test.createTrashController(trashStore, () => msTranslate, {
+    rememberPurged: (ids) => store.addPurged(ids),
+    forgetPurged: (ids) => store.removePurged(ids),
+  })
+  let raw = {
+    phase: 'ready',
+    ids: ['s-live', 's-keep'],
+    byId: { 's-live': { sessionId: 's-live' }, 's-keep': { sessionId: 's-keep' } },
+  }
+  const model = { getSnapshot: () => raw, subscribe: () => () => {} }
+  const dispose = test.installTrashProjection(
+    { get: (name) => (name === 'sessions' ? { list: model } : null) },
+    trashStore,
+    { warn() {}, purgedStore: store },
+  )
+
+  host.trash.entries = [{ entryId: 'e-live', sessionId: 's-live', title: 'Ghost' }]
+  ui.loadTrash()
+  await sleep(20)
+  equal('the projection hides a trashed live session while the entry exists', model.getSnapshot().ids, ['s-keep'])
+  ui.selectAll(['e-live'])
+  ui.askPurge()
+  ui.confirmPurge()
+  await sleep(30)
+  host.trash.entries = []
+  ui.loadTrash()
+  await sleep(20)
+  check('purge tombstones the session before its trash entry disappears',
+    trashStore.getSnapshot().entries.length === 0
+      && JSON.stringify(store.purgedIds()) === JSON.stringify(['s-live'])
+      && JSON.stringify(model.getSnapshot().ids) === JSON.stringify(['s-keep'])
+      && mutations.some((m) => m.type === 'addPurgedSessions' && m.sessionIds.includes('s-live')))
+
+  raw = {
+    phase: 'ready',
+    ids: ['s-live', 's-ghost', 's-keep'],
+    byId: {
+      's-live': { sessionId: 's-live' },
+      's-ghost': { sessionId: 's-ghost' },
+      's-keep': { sessionId: 's-keep' },
+    },
+  }
+  host.trash.entries = [{ entryId: 'e-ghost', sessionId: 's-ghost', title: 'Ghost 2' }]
+  ui.loadTrash()
+  await sleep(20)
+  equal('after a fresh raw snapshot both the new entry and the old tombstone stay hidden',
+    model.getSnapshot().ids, ['s-keep'])
+  ui.askEmpty()
+  ui.confirmEmpty()
+  await sleep(30)
+  host.trash.entries = []
+  ui.loadTrash()
+  await sleep(20)
+  check('empty tombstones the removed ids and keeps the refreshed list clean',
+    JSON.stringify(store.purgedIds().slice().sort()) === JSON.stringify(['s-ghost', 's-live'])
+      && JSON.stringify(model.getSnapshot().ids) === JSON.stringify(['s-keep'])
+      && mutations.filter((m) => m.type === 'addPurgedSessions').some((m) => m.sessionIds.includes('s-ghost')))
+
+  store.addPurged(['s-e-restore'])
+  raw = {
+    phase: 'ready',
+    ids: ['s-e-restore', 's-keep'],
+    byId: { 's-e-restore': { sessionId: 's-e-restore' }, 's-keep': { sessionId: 's-keep' } },
+  }
+  host.trash.entries = [{ entryId: 'e-restore', sessionId: 's-e-restore', title: 'To restore' }]
+  ui.loadTrash()
+  await sleep(20)
+  equal('a restored-candidate row is hidden while its tombstone and entry exist', model.getSnapshot().ids, ['s-keep'])
+  ui.selectAll(['e-restore'])
+  ui.restoreSelected()
+  await sleep(30)
+  host.trash.entries = []
+  ui.loadTrash()
+  await sleep(20)
+  check('restoring clears any matching tombstone and re-exposes the session',
+    !store.isPurged('s-e-restore') && JSON.stringify(model.getSnapshot().ids) === JSON.stringify(['s-e-restore', 's-keep'])
+      && mutations.filter((m) => m.type === 'removePurgedSessions').some((m) => m.sessionIds.includes('s-e-restore')))
+
+  // Partial business failures arrive as HTTP 200 / ok:false with a non-empty
+  // failed[] list. They must not bypass the new tombstone hooks or the reload.
+  host.trash.restoreFailures = ['e-fail']
+  host.trash.entries = [
+    { entryId: 'e-restored', sessionId: 's-e-restored', title: 'Restorable' },
+    { entryId: 'e-fail', sessionId: 's-e-fail', title: 'Already gone' },
+  ]
+  ui.loadTrash()
+  await sleep(20)
+  store.addPurged(['s-e-restored'])
+  ui.selectAll(['e-restored', 'e-fail'])
+  ui.restoreSelected()
+  await sleep(40)
+  check('a partial restore still forgets restored tombstones and reports partial failure',
+    !store.isPurged('s-e-restored') && trashStore.getSnapshot().error === 'restore-partial'
+      && trashStore.getSnapshot().selected.length === 0)
+
+  host.trash.purgeFailures = ['e-bad']
+  host.trash.entries = [
+    { entryId: 'e-good', sessionId: 's-good', title: 'Purgeable' },
+    { entryId: 'e-bad', sessionId: 's-bad', title: 'Purge failed' },
+  ]
+  ui.loadTrash()
+  await sleep(20)
+  ui.selectAll(['e-good', 'e-bad'])
+  ui.askPurge()
+  ui.confirmPurge()
+  await sleep(40)
+  check('a partial purge still remembers only the removed tombstone and reports partial failure',
+    store.isPurged('s-good') && !store.isPurged('s-bad')
+      && trashStore.getSnapshot().error === 'purge-partial' && trashStore.getSnapshot().dialog === null)
+
+  offSink()
+  dispose()
 }
 
 /* ------------------------------------------------------------------ *

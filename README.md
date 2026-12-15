@@ -110,7 +110,8 @@ Hidden ids live on the Host in `$DSH_HOME/storages/dsh-enhancer.json`. The brows
 copy: it fetches the state once, then receives every change over an SSE stream
 (`/dsh-enhancer/stream`), so Desktop and `dsh web` (two Host processes sharing one
 `$DSH_HOME`) stay in sync without a refresh. Mutations travel as increments, so two clients
-hiding different workspaces cannot overwrite each other.
+hiding different workspaces cannot overwrite each other. The same state file also carries
+the permanent-delete tombstones described below.
 
 ### Move a session to the trash
 
@@ -144,6 +145,20 @@ re-attached to their original workspace when it still exists, otherwise re-group
 cwd. `Empty trash` only removes `$DSH_HOME/trash/sessions/*` — it never touches DSH's own
 `sessions/` directory. In the floating Trash panel only the session list scrolls; the
 **Empty trash (N)** footer stays fixed at the bottom of the dialog.
+
+Permanent deletion records each removed session id (including children removed by a cascade)
+as a durable tombstone in `$DSH_HOME/storages/dsh-enhancer.json`. DSH's Host keeps a session
+object in memory for as long as the process has it open, and its `session.list` merges those
+live objects with the files on disk. Without the tombstone, an opened-and-deleted session could
+reappear under **Ungrouped** once its trash entry was gone. Tombstones stay active across
+reloads, Host restarts and Desktop/web sync; **Restore** clears any matching tombstone. They
+hide the ghost row durably — DSH still owns the live Host object until it unloads the session
+or restarts. Up to 5,000 tombstones are persisted (oldest trimmed first). The deletion path
+also performs a second, guaranteed post-mutation session pull to avoid DSH's stale single-flight
+refresh. Mutating trash operations are serialized under a cross-process trash lock and stale
+workspace pruning merges disk state under lock, so concurrent restore/purge and Desktop/web
+Hosts cannot lose a tombstone or hide a restored session. Details and acceptance criteria live
+in [docs/ghost-sessions.md](docs/ghost-sessions.md).
 
 ### Select and delete several sessions
 
