@@ -8,7 +8,7 @@
 一个 [DeepSeek Harness](https://github.com/omdsh-dev/dsh) 插件：补上自带工作区菜单里缺的几个日常操作。
 包名按**功能领域**而不是单个功能命名，所以以后继续加菜单增强不需要再改名。
 
-目前提供五项：
+目前提供六项：
 
 | 位置 | 入口 | 作用 |
 | --- | --- | --- |
@@ -17,6 +17,7 @@
 | 侧栏 → 视图选项 | **显示隐藏工作区 (N)** | 重新显示隐藏的工作区，便于逐个恢复 |
 | 会话行 →「…」菜单 | **移到回收站** | 把会话文件移到 `$DSH_HOME/trash`，可在「设置 → 插件 → 回收站」恢复 |
 | 工作区行 →「…」菜单 | **多选会话** | 按工作区多选：该工作区可见会话行首出现 checkbox，再次打开菜单可「删除所选(n)会话」或「取消多选会话」 |
+| 会话标题 & 工作区标题 | **完成未读蓝点** | 主会话已完成但尚未阅读时在标题左侧显示蓝色亮点；工作区存在任意符合条件的未读会话时也在工作区标题左侧显示 |
 
 设计上只做显示过滤、本地打开和可恢复的移动：
 
@@ -138,6 +139,17 @@ Host 半侧用临时 `DSH_HOME` 和 Node 风格的请求/响应假对象跑（`t
 
 多选严格限定在单个工作区内：选择不会跨工作区累计，批量删除也只处理发起该多选的工作区的会话。多选状态不写入 Host；现有单会话删除和回收站行为保持不变。
 
+### 完成未读蓝色圆点
+
+主会话完成了一轮任务但用户还没有阅读时，在会话标题左侧紧邻标题显示一个小蓝色亮点；只要工作区中还有至少一个符合条件的主会话未读，就在工作区标题左侧紧邻标题显示同样的蓝点。
+
+- 未读状态直接来自 DSH 自带的阅读表 `ctx.uiSession.sessionStatus`：在可见且聚焦的主视图阅读该会话，或使用「标为已读」，`completionUnread` 会变成 false，会话蓝点消失；该工作区不再有符合条件的未读会话后，工作区蓝点也消失。
+- 正在运行中的会话不显示蓝点；之后完成新一轮且未读时再次亮起。失败或取消后未读、手动「标为未读」也会显示蓝点。DSH 原生的状态点（完成绿点/失败红点）保留，蓝点是标题左侧的额外标记。
+- 只统计主会话：`subagent`、`side` 来源的会话、空白“新会话”行、归档会话都不显示蓝点，也不计入工作区蓝点。工作区折叠时仍按该工作区的 sessionIds 聚合，因此工作区蓝点照常显示，展开或重新渲染后再补齐会话行蓝点。
+- 蓝点是临时界面标记：DSH 的阅读记录保存在 Host 内存中，Host 重启或插件重载后历史会话重新按已读处理，所有蓝点也会清空；这与 DSH 原生未读提醒的生命周期一致。
+- 样式使用 `--dsw-alias-state-business-primary` 主题 token 并带半透明光晕，圆点不拦截点击。它与多选 checkbox（仍在行首）和「多选模式」徽标共存。完整设计与验收标准见 [`unread-dots.md`](unread-dots.md)。
+- 阅读状态通过可选的 `ctx.inject(['uiSession', 'uiSession.sessionStatus'], …)` 子作用域接入：缺少 `ui-session-status` 的组合仍会加载其余全部功能，只是不显示蓝点。
+
 ## 主题
 
 注入 UI 的颜色全部来自 `@deepseek-ai/dsh-client-ui-theme@0.3.0-rc.2` 的 `--dsw-*` 语义 token。
@@ -163,7 +175,9 @@ token 在 `test/fixtures/dsh-0.3.0-rc.2/theme/` 随仓库保存的 DSH 0.3.0-rc.
 - **菜单项**是 DOM 追加。DSH 0.3.0-rc.2 里工作区行菜单和视图选项菜单都是硬编码数组、没有 slot，
   所以插件克隆自带菜单项的 class 追加条目，并用 `MutationObserver` 在菜单打开后找到 portal。
   多选模式也用同一座桥：在活动工作区的非空白会话行首插入 checkbox、给它标题行加「多选模式」徽标，
-  并在 React 重绘后补回。会话菜单项、回收站 tab、侧栏底部动作和浮层则是**正规 slot**
+  并在 React 重绘后补回。完成未读蓝点同样由这座桥从订阅的 `uiSession.sessionStatus` 同步到会话标题前
+  与工作区 `projectText` 标题容器前，并跟随工作区快照变化，所以折叠状态下工作区的聚合蓝点也会更新。
+  会话菜单项、回收站 tab、侧栏底部动作和浮层则是**正规 slot**
   （`sidebar.workspaces.session.menu.item`、`plugins.tab`、`sidebar.footer.action`、`shell.overlay`），
   不是 DOM 注入。`plugins.tab` 取代 DSH 0.3 已移除的 `settings.plugins.tab`。
 - **Host 半侧**负责持久化状态和 `open-workspace` 动作。打开是 detach 的 `spawn`，
@@ -198,7 +212,9 @@ dsh plugin --profile <profile> add @adamcjm/dsh-enhancer
   `sessionController`、`agents`、`webServer`；客户端模型 `workspaces.list`（含
   `phase: 'ready'` 基线）、`sessions.list` 与 `sessions.refresh()`、locale 服务、slots API，
   以及 `plugins.tab` / `sidebar.footer.action` / `shell.overlay` /
-  `sidebar.workspaces.session.menu.item` 插槽和 `--dsw-*` 主题 token。
+  `sidebar.workspaces.session.menu.item` 插槽、`uiSession.sessionStatus` 阅读表
+  （`getSnapshot()` / `subscribe()`）经可选的 `uiSession` / `uiSession.sessionStatus`
+  子作用域注入，以及 `--dsw-*` 主题 token。
 - Host 进程 Node.js 20+。
 - macOS / Windows / Linux。「打开文件夹」需要桌面会话；无头 Host 会返回 `open-failed`。
 - 打开动作发生在**提供页面的那个 Host** 上。Host 在远程时，文件管理器会开在远端（或失败），

@@ -1,7 +1,7 @@
 {
   "name": "@adamcjm/dsh-enhancer",
-  "version": "1.4.0",
-  "description": "Quality-of-life enhancements for the DSH workspace sidebar: hide or restore workspaces, open workspace folders, and move sessions to a restorable trash, including multi-select batch deletion scoped to one workspace.",
+  "version": "1.5.0",
+  "description": "Quality-of-life enhancements for the DSH workspace sidebar: hide or restore workspaces, open workspace folders, move sessions to a restorable trash with workspace-scoped multi-select batch deletion, and mark completed but unread main sessions and their workspaces with blue dots.",
   "type": "module",
   "main": "lib/index.js",
   "exports": {
@@ -40,6 +40,7 @@
     "workspace-menu",
     "session-multi-select",
     "batch-delete",
+    "unread-indicator",
     "hide-workspace",
     "open-folder",
     "reveal-in-finder"

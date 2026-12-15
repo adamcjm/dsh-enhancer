@@ -117,6 +117,12 @@ function makeRichElement(tag, selectors = {}) {
     style: {},
     parentElement: null,
     listeners: {},
+    get nextElementSibling() {
+      const parent = element.parentElement
+      if (parent === null || parent === undefined || !Array.isArray(parent.children)) return null
+      const index = parent.children.indexOf(element)
+      return index >= 0 && index + 1 < parent.children.length ? parent.children[index + 1] : null
+    },
     appendChild(child) {
       child.parentElement = element
       element.children.push(child)
@@ -433,7 +439,8 @@ function equal(name, actual, expected) {
 const loaded = loadBundle()
 equal('loader entry id is the package name', loaded.entry.id, PACKAGE_NAME)
 check('factory publishes apply', typeof loaded.exports.apply === 'function')
-equal('inject waits for locale/workspaces/sessions/slots', loaded.exports.inject, ['locale', 'workspaces', 'sessions', 'slots'])
+equal('inject keeps the base services required and leaves reading status optional', loaded.exports.inject,
+  ['locale', 'workspaces', 'sessions', 'slots'])
 const t = loaded.exports.__test
 check('test seam is exported', t !== undefined && typeof t.filterProjection === 'function'
   && typeof t.installSync === 'function' && typeof t.normalizeRemoteState === 'function')
@@ -585,6 +592,12 @@ equal('unknown menu text is ignored', t.menuKindFromText('Copy Session ID'), nul
   const effects = []
   const registrations = []
   const dictionaries = []
+  let statusSubscriptions = 0
+  let statusUnsubscribes = 0
+  const statusService = {
+    getSnapshot() { return new Map() },
+    subscribe() { statusSubscriptions += 1; return () => { statusUnsubscribes += 1 } },
+  }
   const fakeCtx = {
     effect(fn, label) {
       const dispose = fn()
@@ -595,6 +608,19 @@ equal('unknown menu text is ignored', t.menuKindFromText('Copy Session ID'), nul
       if (name === 'workspaces') return { list: model }
       if (name === 'sessions') return { list: sessionsModel }
       return null
+    },
+    inject(deps, callback) {
+      if (deps.includes('uiSession.sessionStatus')) {
+        callback({
+          uiSession: { sessionStatus: statusService },
+          effect(fn, label) {
+            const dispose = fn()
+            effects.push({ label, dispose })
+            return () => { if (typeof dispose === 'function') dispose() }
+          },
+        })
+      }
+      return () => {}
     },
     locale: {
       register(ns, dict) { dictionaries.push({ ns, dict }); return () => {} },
@@ -622,6 +648,7 @@ equal('unknown menu text is ignored', t.menuKindFromText('Copy Session ID'), nul
   await sleep(40)
   check('apply registers the namespace dictionary', dictionaries.length === 1
     && dictionaries[0].ns === 'dsh-enhancer' && dictionaries[0].dict.zh && dictionaries[0].dict.en)
+  check('apply subscribes to the shipped reading table once', statusSubscriptions === 1)
   check('apply registers the five trash slots', (() => {
     const names = registrations.map((item) => item.options && item.options.name).sort()
     return names.join(',') === 'plugins.tab,shell.overlay,shell.overlay,sidebar.footer.action,sidebar.workspaces.session.menu.item'
@@ -635,9 +662,40 @@ equal('unknown menu text is ignored', t.menuKindFromText('Copy Session ID'), nul
   for (const effect of effects) {
     if (typeof effect.dispose === 'function') effect.dispose()
   }
+  check('effect disposal unsubscribes from the reading table', statusUnsubscribes === 1)
   check('effect disposal restores the raw model', model.getSnapshot() === raw)
   check('effect disposal removes the stylesheet', loadedApply.document.getElementById('dsh-enhancer/style') === null)
   check('store.dispose effect is registered last', effects.map((e) => e.label).includes('dsh-enhancer: store'))
+}
+
+/* 7a. The base plugin loads even when the optional reading table never appears. */
+{
+  const host = makeHost()
+  const loadedNoStatus = loadBundle({ host })
+  const wsModel = { getSnapshot() { return { phase: 'ready', state: 'idle', items: [], archivedSessionIds: [], pinnedSessionIds: [] } }, subscribe() { return () => {} } }
+  const sessionsModel = { getSnapshot() { return { phase: 'ready', ids: [], byId: {} } }, subscribe() { return () => {} } }
+  const effects = []
+  const registrations = []
+  let injectCalls = 0
+  const ctxNoStatus = {
+    effect(fn, label) { const dispose = fn(); effects.push(dispose); return () => { if (typeof dispose === 'function') dispose() } },
+    get(name) {
+      if (name === 'workspaces') return { list: wsModel }
+      if (name === 'sessions') return { list: sessionsModel }
+      return null
+    },
+    inject() { injectCalls += 1; return () => {} },
+    locale: { register() { return () => {} }, bind() { return (key) => key } },
+    slots: {
+      inject(slotName, factory) { const result = factory(); return () => { if (typeof result?.dispose === 'function') result.dispose() } },
+      register(options) { registrations.push(options && options.name); return { dispose() {} } },
+    },
+  }
+  loadedNoStatus.exports.apply(ctxNoStatus)
+  await sleep(20)
+  check('missing reading services do not block the base plugin or its slots',
+    injectCalls === 1 && registrations.length === 5 && registrations.includes('sidebar.workspaces.session.menu.item'))
+  for (const dispose of effects) { if (typeof dispose === 'function') dispose() }
 }
 
 /* ------------------------------------------------------------------ *
@@ -1484,6 +1542,238 @@ const msTranslate = (key, vars) => {
   await sleep(20)
   check('single delete still sends its original request shape',
     moveCalls().slice(-1).join('') === 'move:solo:false' && moveBodies().slice(-1)[0].displayTitle === 'Solo' && dialog() === null)
+}
+
+/* ------------------------------------------------------------------ *
+ * 13. Completed-unread blue dots: session rows + workspace aggregate  *
+ * ------------------------------------------------------------------ */
+{
+  const holder = { workspaceRows: [], sessionRows: [] }
+  const documentStub = (() => {
+    const body = makeRichElement('body')
+    return {
+      head: makeRichElement('head'), body, documentElement: makeRichElement('html'), activeElement: body,
+      createElement(tag) { return makeRichElement(tag) },
+      getElementById() { return null },
+      addEventListener() {},
+      removeEventListener() {},
+      querySelectorAll(selector) {
+        if (selector === '[data-row-key^="workspace:"]') return holder.workspaceRows
+        if (selector === '[data-row-key^="session:"]') return holder.sessionRows
+        return []
+      },
+    }
+  })()
+  const makeUnreadWorkspaceRow = (id) => {
+    const row = makeRichElement('div')
+    row.setAttribute('data-row-key', 'workspace:' + id)
+    row.closest = (selector) => (selector === '[data-row-key^="workspace:"]' ? row : null)
+    const folder = makeRichElement('span')
+    folder.className = 'JoiKIa_slot'
+    const chevron = makeRichElement('span')
+    chevron.className = 'JoiKIa_slot'
+    const box = makeRichElement('span')
+    box.className = 'JoiKIa_projectText'
+    const title = makeRichElement('span')
+    title.className = 'JoiKIa_title'
+    title.textContent = id.toUpperCase()
+    box.appendChild(title)
+    row.appendChild(folder)
+    row.appendChild(chevron)
+    row.appendChild(box)
+    row.querySelector = (selector) => {
+      if (selector === '[class*="title"]') return title
+      if (selector === '[class*="projectText"]') return box
+      return null
+    }
+    return { row, box, title }
+  }
+  const makeUnreadSessionRow = (id, titleText) => {
+    const row = makeRichElement('div')
+    row.setAttribute('data-row-key', 'session:' + id)
+    const slot = makeRichElement('span')
+    slot.className = 'JoiKIa_slot'
+    const title = makeRichElement('span')
+    title.className = 'JoiKIa_title'
+    title.textContent = titleText
+    row.appendChild(slot)
+    row.appendChild(title)
+    row.querySelector = (selector) => (selector === '[class*="title"]' ? title : null)
+    row.addEventListener('click', () => { row.openCount = (row.openCount || 0) + 1 })
+    return { row, title }
+  }
+  const w1 = makeUnreadWorkspaceRow('w1')
+  const w2 = makeUnreadWorkspaceRow('w2')
+  const w3 = makeUnreadWorkspaceRow('w3')
+  const s1 = makeUnreadSessionRow('s1', 'Alpha')
+  const s2 = makeUnreadSessionRow('s2', 'Beta')
+  const sArch = makeUnreadSessionRow('s-arch', 'Archived')
+  const blank = makeUnreadSessionRow('blank1', '新会话')
+  const s3 = makeUnreadSessionRow('s3', 'Sub')
+  const s4 = makeUnreadSessionRow('s4', 'Side')
+  holder.workspaceRows = [w1.row, w2.row, w3.row]
+  holder.sessionRows = [s1.row, s2.row, sArch.row, blank.row, s3.row, s4.row]
+  const wsSessions = { w1: ['s1', 's2', 's-arch', 'blank1'], w2: ['s3'], w3: ['s4'] }
+  const sessionInfo = {
+    s1: { blank: false, title: 'Alpha', main: true },
+    s2: { blank: false, title: 'Beta', main: true },
+    's-arch': { blank: false, title: 'Archived', main: true },
+    blank1: { blank: true, title: '', main: true },
+    s3: { blank: false, title: 'Sub', main: false },
+    s4: { blank: false, title: 'Side', main: false },
+  }
+  const statuses = new Map()
+  const archivedIds = ['s-arch']
+  let statusListener = null
+  let workspaceListener = null
+  let observerCallback = null
+  const store = t.createStore()
+  const selection = t.createSelectionStore()
+  const win = {
+    MutationObserver: class {
+      constructor(callback) { observerCallback = callback }
+      observe() {}
+      disconnect() {}
+    },
+    KeyboardEvent: class { constructor(type, init) { this.type = type; this.key = init?.key } },
+  }
+  const dispose = t.installDomBridge(documentStub, win, store, () => msTranslate, {
+    warn() {},
+    selection,
+    getWorkspaceSessionIds: (id) => (Object.prototype.hasOwnProperty.call(wsSessions, id) ? wsSessions[id].slice() : null),
+    getSessionInfo: (id) => sessionInfo[id] ?? null,
+    getArchivedSessionIds: () => archivedIds.slice(),
+    subscribeWorkspaces: (listener) => {
+      workspaceListener = listener
+      return () => { workspaceListener = null }
+    },
+    getSessionStatusSnapshot: () => statuses,
+    subscribeSessionStatus: (listener) => {
+      statusListener = listener
+      return () => { statusListener = null }
+    },
+  })
+  const dots = (row) => row.children.filter((child) => child.className === 'dsh-enh-unread-dot')
+  const indexBefore = (row, dot, reference) => row.children.indexOf(dot) === row.children.indexOf(reference) - 1
+  const setStatus = async (id, status) => {
+    if (status === null) statuses.delete(id)
+    else statuses.set(id, status)
+    if (statusListener !== null) statusListener()
+    await sleep(10)
+  }
+  const idleUnread = { completionUnread: true, running: false, completionFailed: false, pendingInteraction: undefined }
+  await sleep(10)
+  check('no unread status means no dots on sessions or workspaces', dots(s1.row).length === 0 && dots(w1.row).length === 0)
+
+  await setStatus('s1', idleUnread)
+  check('an idle unread main session gets exactly one dot immediately before its title',
+    dots(s1.row).length === 1 && dots(s1.row)[0].getAttribute('data-dsh-enh-unread-for') === 'session'
+      && indexBefore(s1.row, dots(s1.row)[0], s1.title) && dots(s1.row)[0].getAttribute('aria-hidden') === 'true')
+  check('the owning workspace gets one dot immediately before its title box',
+    dots(w1.row).length === 1 && dots(w1.row)[0].getAttribute('data-dsh-enh-unread-for') === 'workspace'
+      && indexBefore(w1.row, dots(w1.row)[0], w1.box))
+  check('other sessions and workspaces show no dot', dots(s2.row).length === 0 && dots(w2.row).length === 0 && dots(w3.row).length === 0)
+
+  // React collapses the workspace: session rows leave the DOM. A workspace
+  // model update alone must still update the aggregated workspace dot.
+  const savedSessionRows = holder.sessionRows
+  holder.sessionRows = []
+  archivedIds.push('s1')
+  workspaceListener()
+  await sleep(10)
+  check('archiving the unread session clears the workspace dot while its rows are collapsed',
+    dots(w1.row).length === 0 && dots(w2.row).length === 0)
+  archivedIds.pop()
+  workspaceListener()
+  await sleep(10)
+  check('unarchiving restores the workspace dot without any session DOM rows', dots(w1.row).length === 1)
+  wsSessions.w1 = ['s2', 's-arch', 'blank1']
+  workspaceListener()
+  await sleep(10)
+  check('a workspace-model sessionIds change updates the workspace dot without a status or DOM change', dots(w1.row).length === 0)
+  wsSessions.w1 = ['s1', 's2', 's-arch', 'blank1']
+  workspaceListener()
+  await sleep(10)
+  check('restoring the sessionIds restores the workspace dot while still collapsed', dots(w1.row).length === 1)
+  holder.sessionRows = savedSessionRows
+  observerCallback()
+  await sleep(10)
+  check('expanding the workspace brings back the unread session dot', dots(s1.row).length === 1 && dots(w1.row).length === 1)
+
+  await setStatus('s1', { completionUnread: true, running: true })
+  check('a running session hides its dot and is ignored by the workspace aggregate', dots(s1.row).length === 0 && dots(w1.row).length === 0)
+  await setStatus('s2', idleUnread)
+  check('a second idle unread session lights itself and the workspace while s1 runs', dots(s2.row).length === 1 && dots(w1.row).length === 1)
+  await setStatus('s2', { completionUnread: false, running: false })
+  check('reading s2 removes its dot and the workspace dot when nothing else is unread and idle', dots(s2.row).length === 0 && dots(w1.row).length === 0)
+  await setStatus('s1', idleUnread)
+  check('s1 lights again once it is idle and still unread', dots(s1.row).length === 1 && dots(w1.row).length === 1)
+  await setStatus('s1', { completionUnread: true, running: false, completionFailed: true })
+  check('a failed unread completion still shows the blue dot', dots(s1.row).length === 1 && dots(w1.row).length === 1)
+  await setStatus('s1', { completionUnread: false, running: false, completionFailed: false })
+  check('marking read removes the failed dot as well', dots(s1.row).length === 0 && dots(w1.row).length === 0)
+  await setStatus('s1', { completionUnread: true, running: undefined })
+  check('an explicit unread mark (running undefined) lights the dot', dots(s1.row).length === 1 && dots(w1.row).length === 1)
+  await setStatus('s1', { completionUnread: false, running: false })
+
+  await setStatus('s-arch', idleUnread)
+  check('archived unread sessions have no dot and do not light the workspace', dots(sArch.row).length === 0 && dots(w1.row).length === 0)
+  await setStatus('s3', idleUnread)
+  await setStatus('s4', idleUnread)
+  check('subagent and side sessions have no dot and do not light their workspaces',
+    dots(s3.row).length === 0 && dots(s4.row).length === 0 && dots(w2.row).length === 0 && dots(w3.row).length === 0)
+  await setStatus('blank1', idleUnread)
+  check('a blank session has no dot and does not light the workspace', dots(blank.row).length === 0 && dots(w1.row).length === 0)
+  await setStatus('s2', idleUnread)
+  check('one unread main session lights the workspace even with unread archived/blank/subagent rows present',
+    dots(w1.row).length === 1 && dots(s2.row).length === 1 && dots(sArch.row).length === 0 && dots(blank.row).length === 0)
+  await setStatus('s2', { completionUnread: false, running: false })
+  check('when the last eligible unread session is read the workspace dot disappears', dots(w1.row).length === 0)
+
+  await setStatus('s1', idleUnread)
+  const oldSessionDot = dots(s1.row)[0]
+  oldSessionDot.remove()
+  observerCallback()
+  await sleep(10)
+  const newSessionDot = dots(s1.row)[0]
+  check('a repainted session row regains exactly one correctly placed dot',
+    newSessionDot !== undefined && newSessionDot !== oldSessionDot && dots(s1.row).length === 1 && indexBefore(s1.row, newSessionDot, s1.title))
+  const oldWorkspaceDot = dots(w1.row)[0]
+  oldWorkspaceDot.remove()
+  observerCallback()
+  await sleep(10)
+  const newWorkspaceDot = dots(w1.row)[0]
+  check('a repainted workspace row regains exactly one correctly placed dot',
+    newWorkspaceDot !== undefined && newWorkspaceDot !== oldWorkspaceDot && dots(w1.row).length === 1 && indexBefore(w1.row, newWorkspaceDot, w1.box))
+
+  // React can also move an already-attached dot without removing it from the
+  // row (e.g. by inserting its own nodes before it). The next scan must put it
+  // back directly before the title, without creating a duplicate.
+  const attachedDot = dots(s1.row)[0]
+  s1.row.children.splice(s1.row.children.indexOf(attachedDot), 1)
+  s1.row.children.push(attachedDot)
+  check('the test setup leaves the dot attached but after the title', attachedDot.nextElementSibling === null && !indexBefore(s1.row, attachedDot, s1.title))
+  observerCallback()
+  await sleep(10)
+  check('an attached but misplaced dot is moved back before the title',
+    dots(s1.row).length === 1 && dots(s1.row)[0] === attachedDot && indexBefore(s1.row, attachedDot, s1.title))
+
+  selection.enter('w1')
+  await sleep(10)
+  check('multi-select checkboxes coexist with the unread dot and stay first in the row',
+    s1.row.children[0].className === 'dsh-enh-row-check' && dots(s1.row).length === 1 && indexBefore(s1.row, dots(s1.row)[0], s1.title))
+  selection.toggle('s1')
+  await sleep(10)
+  check('selecting a session does not remove or duplicate its unread dot or the workspace dot',
+    dots(s1.row).length === 1 && indexBefore(s1.row, dots(s1.row)[0], s1.title) && dots(w1.row).length === 1)
+  selection.exit()
+  await sleep(10)
+  check('leaving multi-select keeps the unread dots', dots(s1.row).length === 1 && dots(w1.row).length === 1 && s1.row.children[0] !== dots(s1.row)[0])
+
+  dispose()
+  check('disposing removes all dots and unsubscribes from the reading table',
+    statusListener === null && workspaceListener === null && [s1, s2, sArch, blank, s3, s4].every((item) => dots(item.row).length === 0)
+      && [w1, w2, w3].every((item) => dots(item.row).length === 0))
 }
 
 /* ------------------------------------------------------------------ *

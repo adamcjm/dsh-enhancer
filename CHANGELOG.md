@@ -10,6 +10,43 @@ menu enhancements without changing the package name again.
 
 ## [Unreleased]
 
+## [1.5.0] — 2026-12-15
+
+### Added
+
+- Blue **completed-unread** dots for main sessions and their workspaces. The session
+  dot sits immediately before the session title (after the leading status slot) and
+  appears while the shipped reading table reports `completionUnread` and the session
+  is not running. A workspace title gets a blue dot before its `projectText` box while
+  any non-archived, non-blank main session in that workspace is completed-unread and idle.
+- The indicator follows DSH's own reading state through
+  `ctx.uiSession.sessionStatus` (`getSnapshot()` / `subscribe()`): opening and reading a
+  session or marking it read removes the session dot, and the workspace dot disappears
+  when no eligible unread session remains. Failed/cancelled unread completions and
+  manual unread marks also qualify; the native status dots stay intact.
+- `subagent` and `side` sessions, blank New-session rows, and archived sessions never
+  receive or contribute to a blue dot. A running session hides its dot until a later
+  completion is unread. The dots coexist with the 1.4.0 multi-select checkboxes and
+  workspace badge, are restored after React repaints, are removed on plugin teardown,
+  and follow `workspaces.list` subscriptions so a collapsed workspace's aggregate dot
+  updates when its `sessionIds` or `archivedSessionIds` change. Reading is wired in an
+  optional `ctx.inject(['uiSession', 'uiSession.sessionStatus'], …)` child scope instead
+  of a top-level `inject` dependency: a composition without `ui-session-status` still
+  loads the base plugin and all other features, just without dots.
+- Token-based blue dot styling (`--dsw-alias-state-business-primary` with a translucent
+  halo), the optional `uiSession` / `uiSession.sessionStatus` child-scope injection, Chinese/English
+  documentation, design and acceptance criteria in `docs/unread-dots.md`, and fake-DOM
+  checks in `test/verify.mjs` for session dots, workspace aggregation, reading/removal,
+  running suppression, failed/manual unread, archived/blank/subagent/side exclusions,
+  repaint recovery, misplaced-dot correction, workspace model updates while collapsed,
+  missing-reading-service startup, multi-select coexistence and teardown.
+
+### Changed
+
+- Bumped the package version to 1.5.0 and documented the reading-indicator semantics
+  (including DSH's Host-memory lifetime: a Host restart resets history to read) in the
+  English and Chinese READMEs.
+
 ## [1.4.0] — 2026-12-15
 
 ### Added

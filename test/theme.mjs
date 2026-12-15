@@ -454,6 +454,7 @@ const requiredSelectors = [
   '.dsh-enh-btn', '.dsh-enh-btn-primary', '.dsh-enh-btn-danger', '.dsh-enh-notice',
   '.dsh-enh-overlay', '.dsh-enh-dialog', '.dsh-enh-dialog-body', '.dsh-enh-dialog-error',
   '.dsh-enh-dialog-note', '.dsh-enh-footer-button', '.dsh-enh-footer-badge', '.dsh-enh-icon-button',
+  '.dsh-enh-unread-dot',
 ]
 const absentSelectors = requiredSelectors.filter((selector) => !ruleBySelector.has(selector))
 check('all public UI class selectors remain present', absentSelectors.length === 0, absentSelectors.join(', '))

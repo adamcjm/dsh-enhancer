@@ -10,7 +10,7 @@ everyday operations the shipped workspace menus are missing. It is deliberately 
 after the *area* rather than one feature, so new menu enhancements can be added without
 renaming the package again.
 
-Today it ships five things:
+Today it ships six things:
 
 | Where | Entry | What it does |
 | --- | --- | --- |
@@ -19,6 +19,7 @@ Today it ships five things:
 | Sidebar → View options | **Show hidden workspaces (N)** | Reveals hidden workspaces again so they can be restored |
 | Session row → "…" menu | **Move to Trash** | Moves the session's files to `$DSH_HOME/trash`, restorable from Settings → Plugins → Trash |
 | Workspace row → "…" menu | **Select sessions** | Workspace-scoped multi-select with a leading checkbox on its visible session rows; re-open the menu to **Delete selected sessions (n)** or **Cancel selection** |
+| Session title & workspace title | **Blue unread dot** | Marks a main session that has completed but is not read yet, and lights the workspace title while any eligible unread session remains |
 
 Almost display-only by design:
 
@@ -176,6 +177,36 @@ batch delete only targets sessions of the workspace whose menu opened the dialog
 is not persisted to the Host, and no existing single-session delete or trash behavior
 changes.
 
+### Completed-unread blue dots
+
+A small bright blue dot appears immediately to the left of a session title when the
+session's main task has completed but its result has not been read. A workspace title gets
+the same dot immediately before its name while at least one eligible session in that
+workspace is still unread.
+
+- The state comes from DSH's own reading table (`ctx.uiSession.sessionStatus`). Reading the
+  session in the focused main view, or choosing **Mark as read**, clears its
+  `completionUnread` flag; the session dot disappears, and the workspace dot disappears
+  when no eligible unread session is left in that workspace.
+- A running session hides its dot; a later completed-but-unread turn lights it again.
+  Failed or cancelled unread completions and a manual **Mark as unread** also show the blue
+  dot. The native DSH status dots (green for completed, red for failed) remain next to the
+  leading status slot; the blue dot is an additional marker right before the title.
+- Only main sessions count: `subagent` and `side` sessions, blank "New session" rows, and
+  archived sessions get no blue dot and do not light a workspace. A collapsed workspace
+  still shows its blue dot because the workspace marker is aggregated from its session
+  ids, not from the currently visible rows.
+- The dots are ephemeral UI indicators. DSH keeps reading records in Host memory, so a Host
+  restart or plugin reload resets historical sessions to read and clears all blue dots.
+  This is the same lifetime as DSH's native unread reminders.
+- Blue dots use the semantic `--dsw-alias-state-business-primary` token with a translucent
+  halo and do not intercept clicks. They coexist with the multi-select checkbox (which
+  stays first in the row) and the **Selecting** badge. Reading status is wired in an optional
+  `ctx.inject(['uiSession', 'uiSession.sessionStatus'], …)` child scope, so a composition
+  without `ui-session-status` still loads every other feature and simply shows no dots.
+  The design and acceptance criteria
+  are recorded in [`docs/unread-dots.md`](docs/unread-dots.md).
+
 ## Themes
 
 Every color in the injected UI is a DSH semantic `--dsw-*` token from
@@ -211,7 +242,10 @@ screenshot-based visual regression suite.
   clone the shipped item's own classes. A `MutationObserver` finds the menu portal after it
   opens. In multi-select mode the same bridge inserts a leading checkbox into the active
   workspace's non-blank session rows and a **Selecting** badge into its title row,
-  re-attaching them after React repaints. The session menu entry, trash tab, sidebar footer action and overlays are **real
+  re-attaching them after React repaints. The completed-unread bridge likewise inserts
+  `dsh-enh-unread-dot` spans before session titles and workspace `projectText` boxes from
+  the subscribed `uiSession.sessionStatus` table, and follows workspace snapshot changes so
+  the aggregate stays current while a workspace is collapsed. The session menu entry, trash tab, sidebar footer action and overlays are **real
   slots** (`sidebar.workspaces.session.menu.item`, `plugins.tab`, `sidebar.footer.action`,
   `shell.overlay`), not DOM injections. `plugins.tab` replaces the `settings.plugins.tab` slot
   removed in DSH 0.3.
@@ -254,7 +288,10 @@ Migration details:
   `sessionController`, `agents` and `webServer`; client model `workspaces.list` (including its
   `phase: 'ready'` baseline), `sessions.list` plus `sessions.refresh()`, locale service, slots
   API and the `plugins.tab` / `sidebar.footer.action` / `shell.overlay` /
-  `sidebar.workspaces.session.menu.item` slots; `--dsw-*` theme tokens.
+  `sidebar.workspaces.session.menu.item` slots; the `uiSession.sessionStatus` reading
+  table (`getSnapshot()` / `subscribe()`) through an optional `uiSession` /
+  `uiSession.sessionStatus` child-scope injection; `--dsw-*`
+  theme tokens.
 - Node.js 20+ in the Host process.
 - macOS, Windows and Linux. "Open folder" requires a desktop session; on a headless Host the
   route answers with `open-failed`.

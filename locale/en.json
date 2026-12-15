@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "DSH Enhancer",
-    "description": "Quality-of-life enhancements for the DSH sidebar: open a workspace's folder in Finder, Explorer or your file manager, hide or restore workspaces, and move sessions to a trash you can restore from. Sessions can be multi-selected and batch-deleted within one workspace. Deleting a session only moves its files under $DSH_HOME/trash."
+    "description": "Quality-of-life enhancements for the DSH sidebar: open a workspace's folder in Finder, Explorer or your file manager, hide or restore workspaces, move sessions to a restorable trash, batch-delete multi-selected sessions within one workspace, and mark completed-but-unread main sessions and their workspaces with blue dots. Deleting a session only moves its files under $DSH_HOME/trash."
   }
 }
