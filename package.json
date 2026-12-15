@@ -1,7 +1,7 @@
 {
   "name": "@adamcjm/dsh-enhancer",
-  "version": "1.3.0",
-  "description": "Quality-of-life enhancements for the DSH workspace sidebar: hide workspaces and their sessions, reveal them from the view options, and open any workspace folder in Finder, Explorer or your file manager. Display-only: workspace, session and archive data are never modified.",
+  "version": "1.4.0",
+  "description": "Quality-of-life enhancements for the DSH workspace sidebar: hide or restore workspaces, open workspace folders, and move sessions to a restorable trash, including multi-select batch deletion scoped to one workspace.",
   "type": "module",
   "main": "lib/index.js",
   "exports": {
@@ -38,6 +38,8 @@
     "sidebar",
     "menu",
     "workspace-menu",
+    "session-multi-select",
+    "batch-delete",
     "hide-workspace",
     "open-folder",
     "reveal-in-finder"

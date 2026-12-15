@@ -49,6 +49,15 @@ function makeElement(tag) {
       element.children.push(child)
       return child
     },
+    insertBefore(child, reference) {
+      const existing = element.children.indexOf(child)
+      if (existing >= 0) element.children.splice(existing, 1)
+      let index = reference === null || reference === undefined ? -1 : element.children.indexOf(reference)
+      if (index < 0) index = element.children.length
+      element.children.splice(index, 0, child)
+      child.parentElement = element
+      return child
+    },
     removeAttribute(name) { delete element.attributes[name] },
     setAttribute(name, value) { element.attributes[name] = String(value) },
     getAttribute(name) {
@@ -111,6 +120,15 @@ function makeRichElement(tag, selectors = {}) {
     appendChild(child) {
       child.parentElement = element
       element.children.push(child)
+      return child
+    },
+    insertBefore(child, reference) {
+      const existing = element.children.indexOf(child)
+      if (existing >= 0) element.children.splice(existing, 1)
+      let index = reference === null || reference === undefined ? -1 : element.children.indexOf(reference)
+      if (index < 0) index = element.children.length
+      element.children.splice(index, 0, child)
+      child.parentElement = element
       return child
     },
     remove() {
@@ -285,12 +303,22 @@ function makeHost(options = {}) {
     if (url === TRASH_INSPECT_URL && method === 'POST') {
       const body = JSON.parse(init.body)
       trash.calls.push('inspect:' + body.sessionId)
-      const inspector = trash.inspector ?? { exists: true, running: false, title: '', workspaceTitle: '', children: [] }
+      let inspector
+      if (typeof trash.inspectors === 'function') inspector = trash.inspectors(body.sessionId)
+      else if (trash.inspectors && Object.prototype.hasOwnProperty.call(trash.inspectors, body.sessionId)) inspector = trash.inspectors[body.sessionId]
+      else inspector = trash.inspector
+      inspector = inspector ?? { exists: true, running: false, title: '', workspaceTitle: '', children: [] }
       return { ok: true, status: 200, json: async () => Object.assign({ ok: true }, inspector) }
     }
     if (url === TRASH_MOVE_URL && method === 'POST') {
       const body = JSON.parse(init.body)
       trash.calls.push('move:' + body.sessionId + ':' + body.includeChildren)
+      if (!Array.isArray(trash.moveBodies)) trash.moveBodies = []
+      trash.moveBodies.push(body)
+      if (trash.moveFailures && Object.prototype.hasOwnProperty.call(trash.moveFailures, body.sessionId)) {
+        const code = trash.moveFailures[body.sessionId]
+        return { ok: false, status: 409, json: async () => ({ ok: false, error: code }) }
+      }
       return { ok: true, status: 200, json: async () => ({ ok: true, entry: { entryId: 'entry-' + body.sessionId, sessionId: body.sessionId } }) }
     }
     if (url === TRASH_RESTORE_URL && method === 'POST') {
@@ -680,6 +708,7 @@ equal('unknown menu text is ignored', t.menuKindFromText('Copy Session ID'), nul
     'menu.openFolderFailed': '打开失败',
     'menu.hide': '隐藏工作区',
     'menu.unhide': '取消隐藏工作区',
+    'menu.select': '多选会话',
   }
   const translate = () => (key) => ZH[key] ?? key
   let openStatus = 200
@@ -709,14 +738,16 @@ equal('unknown menu text is ignored', t.menuKindFromText('Copy Session ID'), nul
   await sleep(10)
 
   const entries = menu.children.filter((child) => child.getAttribute('data-dsh-enh-item') !== null)
-  equal('the workspace menu gains two entries',
-    entries.map((entry) => entry.getAttribute('data-dsh-enh-kind')), ['open', 'hide'])
+  equal('the workspace menu gains the multi-select entry',
+    entries.map((entry) => entry.getAttribute('data-dsh-enh-kind')), ['open', 'hide', 'select'])
   const openEntry = entries[0]
   const hideEntry = entries[1]
+  const selectEntry = entries[2]
   const openButton = openEntry.children[0]
   const openLabel = openButton.children[1]
   equal('the open entry uses the localized copy', openLabel.textContent, '打开文件夹')
   equal('the hide entry uses the localized copy', hideEntry.children[0].children[1].textContent, '隐藏工作区')
+  equal('the select entry uses the localized copy', selectEntry.children[0].children[1].textContent, '多选会话')
 
   openButton.click()
   await sleep(10)
@@ -963,6 +994,496 @@ equal('unknown menu text is ignored', t.menuKindFromText('Copy Session ID'), nul
   off()
   dispose()
   check('dispose restores the original model', model.getSnapshot() === raw)
+}
+
+/* ------------------------------------------------------------------ *
+ * 11. Workspace multi-select: state, menu, rows, locking and badge     *
+ * ------------------------------------------------------------------ */
+const MS_DICT = {
+  'menu.openFolder': '打开文件夹',
+  'menu.hide': '隐藏工作区',
+  'menu.unhide': '取消隐藏工作区',
+  'menu.select': '多选会话',
+  'menu.bulkDelete': '删除所选({n})会话',
+  'menu.cancelSelect': '取消多选会话',
+  'selection.badge': '多选模式',
+  'selection.selectSession': '选择「{name}」',
+  'common.untitled': '未命名会话',
+  'common.cancel': '取消',
+  'common.close': '关闭',
+  'dialog.inspecting': '正在检查会话…',
+  'dialog.batchTitle': '删除所选会话',
+  'dialog.batchBody': '将选中的 {n} 个会话移到回收站？',
+  'dialog.batchChildrenAsk': '其中 {n} 个所选会话有子会话。',
+  'dialog.batchOnlySelected': '仅删除所选 {n} 个会话',
+  'dialog.batchWithChildren': '连同子会话一起删除',
+  'dialog.batchConfirm': '移到回收站',
+  'dialog.batchBack': '返回选择',
+  'dialog.batchBlocked': '以下会话现在不能删除：',
+  'dialog.batchChildRunning': '子会话「{name}」正在运行，无法连同删除',
+  'dialog.batchPartial': '已删除 {succeeded} 个所选会话，{failed} 个失败；失败的会话仍保持选中。',
+  'error.session-running': '会话正在运行，无法删除',
+  'error.child-running': '有子会话正在运行，无法删除',
+  'error.session-not-found': '会话不存在',
+  'error.session-file-not-found': '找不到会话文件',
+  'error.inspect-failed': '检查会话失败',
+  'error.request-failed': '请求失败',
+  'error.trash-failed': '移到回收站失败',
+}
+const msTranslate = (key, vars) => {
+  let value = MS_DICT[key] ?? key
+  if (vars !== undefined) value = value.replace(/\{(\w+)\}/g, (match, name) => (vars[name] === undefined ? match : String(vars[name])))
+  return value
+}
+{
+  const store = t.createSelectionStore()
+  let notifications = 0
+  const off = store.subscribe(() => { notifications += 1 })
+  check('selection starts inactive and empty', store.isActive() === false && store.count() === 0)
+  check('enter activates the first workspace', store.enter('w1') === true && store.activeWorkspaceId() === 'w1')
+  check('another workspace is refused while w1 is active', store.enter('w2') === false && store.activeWorkspaceId() === 'w1')
+  store.toggle('s1')
+  store.toggle('s2')
+  equal('toggle selects session ids in insertion order', store.selectedIds(), ['s1', 's2'])
+  check('count and has agree with the selected set', store.count() === 2 && store.has('s1') === true && store.has('s3') === false)
+  store.toggle('s1')
+  equal('toggling a selected id removes it', store.selectedIds(), ['s2'])
+  store.toggle('s1')
+  store.removeIds(['s1', 'missing'])
+  equal('removeIds drops only selected ids', store.selectedIds(), ['s2'])
+  check('exit clears workspace and selection', store.exit() === true && store.isActive() === false && store.count() === 0)
+  check('w2 can enter after w1 exits', store.enter('w2') === true && store.activeWorkspaceId() === 'w2')
+  check('a fresh selection is empty', store.count() === 0)
+  check('subscriptions saw every mutation', notifications >= 8)
+  off()
+  store.dispose()
+}
+{
+  const holder = { menu: null, workspaceRows: [], sessionRows: [] }
+  const documentStub = (() => {
+    const listeners = {}
+    const body = makeRichElement('body')
+    return {
+      head: makeRichElement('head'), body, documentElement: makeRichElement('html'), activeElement: body,
+      createElement(tag) { return makeRichElement(tag) },
+      getElementById() { return null },
+      addEventListener(type, listener) {
+        if (listeners[type] === undefined) listeners[type] = []
+        listeners[type].push(listener)
+      },
+      removeEventListener() {},
+      querySelectorAll(selector) {
+        if (selector === '[role="menu"]') return holder.menu === null ? [] : [holder.menu]
+        if (selector === '[data-row-key^="workspace:"]') return holder.workspaceRows
+        if (selector === '[data-row-key^="session:"]') return holder.sessionRows
+        return []
+      },
+      emit(type, event) { for (const listener of listeners[type] ?? []) listener(event) },
+    }
+  })()
+  const makeWorkspaceRow = (id) => {
+    const row = makeRichElement('div')
+    row.setAttribute('data-row-key', 'workspace:' + id)
+    row.closest = (selector) => (selector === '[data-row-key^="workspace:"]' ? row : null)
+    return row
+  }
+  const makeSessionRow = (id, titleText) => {
+    const row = makeRichElement('div')
+    row.setAttribute('data-row-key', 'session:' + id)
+    const title = makeRichElement('span')
+    title.textContent = titleText
+    row.appendChild(title)
+    row.addEventListener('click', () => { row.openCount = (row.openCount || 0) + 1 })
+    return { row, title }
+  }
+  const ws1 = makeWorkspaceRow('w1')
+  const ws2 = makeWorkspaceRow('w2')
+  const s1 = makeSessionRow('s1', 'Alpha')
+  const s2 = makeSessionRow('s2', 'Beta')
+  const blank = makeSessionRow('blank1', '新会话')
+  const s3 = makeSessionRow('s3', 'Gamma')
+  const s4 = makeSessionRow('s4', 'Delta')
+  holder.workspaceRows = [ws1, ws2]
+  holder.sessionRows = [s1.row, s2.row, blank.row, s3.row, s4.row]
+  const wsSessions = { w1: ['s1', 's2', 'blank1'], w2: ['s3', 's4'] }
+  const sessionInfo = {
+    s1: { blank: false, title: 'Alpha' }, s2: { blank: false, title: 'Beta' }, blank1: { blank: true, title: '' },
+    s3: { blank: false, title: 'Gamma' }, s4: { blank: false, title: 'Delta' },
+  }
+  const bulkCalls = []
+  const store = t.createStore()
+  const selection = t.createSelectionStore()
+  let observerCallback = null
+  const win = {
+    MutationObserver: class {
+      constructor(callback) { observerCallback = callback }
+      observe() {}
+      disconnect() {}
+    },
+    KeyboardEvent: class { constructor(type, init) { this.type = type; this.key = init?.key } },
+  }
+  const dispose = t.installDomBridge(documentStub, win, store, () => msTranslate, {
+    warn() {},
+    selection,
+    beginBulkDelete: (ids, workspaceId) => { bulkCalls.push({ ids: ids.slice(), workspaceId }) },
+    getWorkspaceSessionIds: (id) => (Object.prototype.hasOwnProperty.call(wsSessions, id) ? wsSessions[id].slice() : null),
+    getSessionInfo: (id) => sessionInfo[id] ?? null,
+  })
+  const openMenu = async (row) => {
+    holder.menu = makeWorkspaceMenu()
+    documentStub.emit('pointerdown', { target: row })
+    // In DSH the menu portal appears through a React commit; the observer is
+    // what notices it. Trigger that same callback in this fake DOM.
+    if (observerCallback !== null) observerCallback()
+    await sleep(10)
+    return holder.menu
+  }
+  const entriesOf = (menu) => menu.children.filter((child) => child.getAttribute('data-dsh-enh-item') !== null)
+  const kindsOf = (menu) => entriesOf(menu).map((entry) => entry.getAttribute('data-dsh-enh-kind'))
+  const labelOf = (entry) => entry.children[0].children[1].textContent
+  const buttonOf = (entry) => entry.children[0]
+  const entryOf = (menu, kind) => entriesOf(menu).find((entry) => entry.getAttribute('data-dsh-enh-kind') === kind)
+  const badgeOf = (row) => row.children.find((child) => child.className === 'dsh-enh-ws-badge') ?? null
+  const checkOf = (row) => row.children.find((child) => child.className === 'dsh-enh-row-check') ?? null
+  const fireClick = (element) => {
+    let stopped = false
+    const event = {
+      target: element,
+      preventDefault() {},
+      stopPropagation() { stopped = true },
+    }
+    let node = element
+    while (node !== null && node !== undefined && !stopped) {
+      for (const listener of node.listeners.click ?? []) listener(event)
+      node = node.parentElement
+    }
+  }
+  await sleep(10)
+
+  const menu1 = await openMenu(ws1)
+  equal('inactive workspace menu adds the multi-select entry', kindsOf(menu1), ['open', 'hide', 'select'])
+  equal('multi-select entry is localized', labelOf(entryOf(menu1, 'select')), '多选会话')
+  buttonOf(entryOf(menu1, 'select')).click()
+  await sleep(10)
+  check('clicking multi-select activates w1', selection.activeWorkspaceId() === 'w1' && selection.count() === 0)
+  check('w1 visible non-blank rows get unchecked checkboxes',
+    checkOf(s1.row) !== null && checkOf(s2.row) !== null && checkOf(s1.row).checked === false && checkOf(s2.row).checked === false)
+  check('the blank New session row gets no checkbox', checkOf(blank.row) === null)
+  check('the other workspace rows get no checkbox', checkOf(s3.row) === null && checkOf(s4.row) === null)
+  check('the active workspace title row shows the badge', badgeOf(ws1) !== null && badgeOf(ws1).textContent === '多选模式' && ws1.getAttribute('data-dsh-enh-multi-active') !== null)
+  check('inactive workspace rows have no badge', badgeOf(ws2) === null && ws2.getAttribute('data-dsh-enh-multi-active') === null)
+  check('the checkbox sits first and has an accessible label',
+    s1.row.children[0] === checkOf(s1.row) && checkOf(s1.row).getAttribute('aria-label') === '选择「Alpha」')
+  const activeBadge = badgeOf(ws1)
+  const badgeWrites = { count: 0 }
+  let badgeText = activeBadge.textContent
+  Object.defineProperty(activeBadge, 'textContent', {
+    configurable: true,
+    get() { return badgeText },
+    set(value) { badgeWrites.count += 1; badgeText = String(value) },
+  })
+  observerCallback()
+  await sleep(10)
+  observerCallback()
+  await sleep(10)
+  check('stable scans do not rewrite the badge text', badgeWrites.count === 0 && activeBadge.textContent === '多选模式')
+
+  fireClick(checkOf(s1.row))
+  await sleep(10)
+  check('checkbox click selects without opening the session', selection.has('s1') === true && s1.row.openCount === undefined && checkOf(s1.row).checked === true)
+  check('a selected row receives the highlight marker', s1.row.getAttribute('data-dsh-enh-selected') !== null && s2.row.getAttribute('data-dsh-enh-selected') === null)
+  fireClick(checkOf(s2.row))
+  await sleep(10)
+  equal('checkbox clicks accumulate the selection', selection.selectedIds(), ['s1', 's2'])
+  const beforeTitleClick = selection.selectedIds()
+  fireClick(s2.title)
+  await sleep(5)
+  check('clicking the title still opens the session', s2.row.openCount === 1 && selection.selectedIds().join(',') === beforeTitleClick.join(','))
+  fireClick(s1.title)
+  check('opening a session does not exit multi-select', selection.activeWorkspaceId() === 'w1' && s1.row.openCount === 1)
+
+  const oldCheckbox = checkOf(s1.row)
+  oldCheckbox.remove()
+  observerCallback()
+  await sleep(10)
+  const regained = checkOf(s1.row)
+  check('a repainted row regains a checked checkbox', regained !== null && regained !== oldCheckbox && regained.checked === true && s1.row.children[0] === regained)
+
+  const menu2 = await openMenu(ws2)
+  equal('another workspace keeps only its disabled multi-select entry', kindsOf(menu2), ['open', 'hide', 'select'])
+  check('the other workspace multi-select button is disabled', buttonOf(entryOf(menu2, 'select')).disabled === true)
+  buttonOf(entryOf(menu2, 'select')).click()
+  await sleep(10)
+  check('clicking the disabled entry changes nothing', selection.activeWorkspaceId() === 'w1' && selection.count() === 2 && bulkCalls.length === 0 && checkOf(s3.row) === null)
+
+  const menu3 = await openMenu(ws1)
+  equal('active workspace menu shows bulk delete and cancel', kindsOf(menu3), ['open', 'hide', 'bulk', 'cancelSelect'])
+  equal('bulk delete carries the selected count', labelOf(entryOf(menu3, 'bulk')), '删除所选(2)会话')
+  equal('cancel entry is localized', labelOf(entryOf(menu3, 'cancelSelect')), '取消多选会话')
+  check('bulk delete is enabled with two selected', buttonOf(entryOf(menu3, 'bulk')).disabled === false)
+  fireClick(checkOf(s1.row))
+  await sleep(10)
+  const menu4 = await openMenu(ws1)
+  equal('the menu count follows deselection', labelOf(entryOf(menu4, 'bulk')), '删除所选(1)会话')
+  buttonOf(entryOf(menu4, 'bulk')).click()
+  equal('bulk delete hands only this workspace and its selected ids to the dialog', bulkCalls, [{ ids: ['s2'], workspaceId: 'w1' }])
+
+  const menu5 = await openMenu(ws1)
+  buttonOf(entryOf(menu5, 'cancelSelect')).click()
+  await sleep(10)
+  check('cancel clears the selection and leaves multi-select', selection.isActive() === false && selection.count() === 0)
+  check('cancel removes every checkbox and the badge', checkOf(s1.row) === null && checkOf(s2.row) === null && badgeOf(ws1) === null && ws1.getAttribute('data-dsh-enh-multi-active') === null)
+
+  const menu6 = await openMenu(ws2)
+  check('w2 becomes clickable after cancel', buttonOf(entryOf(menu6, 'select')).disabled === false)
+  buttonOf(entryOf(menu6, 'select')).click()
+  await sleep(10)
+  check('w2 enters multi-select with only its own rows', selection.activeWorkspaceId() === 'w2' && checkOf(s3.row) !== null && checkOf(s4.row) !== null && checkOf(s1.row) === null && badgeOf(ws2) !== null && badgeOf(ws1) === null)
+  fireClick(checkOf(s3.row))
+  fireClick(checkOf(s4.row))
+  await sleep(10)
+  equal('both w2 sessions can be selected', selection.selectedIds(), ['s3', 's4'])
+  delete sessionInfo.s4
+  observerCallback()
+  await sleep(10)
+  check('a session removed elsewhere silently leaves the selection',
+    selection.activeWorkspaceId() === 'w2' && selection.selectedIds().join(',') === 's3' && checkOf(s4.row) === null && checkOf(s3.row).checked === true)
+  sessionInfo.s4 = { blank: false, title: 'Delta' }
+  observerCallback()
+  await sleep(10)
+  fireClick(checkOf(s4.row))
+  await sleep(10)
+  equal('both w2 sessions can be selected again', selection.selectedIds(), ['s3', 's4'])
+  wsSessions.w2 = ['s3']
+  observerCallback()
+  await sleep(10)
+  check('a session moved out of the active workspace leaves the selection and count',
+    selection.activeWorkspaceId() === 'w2' && selection.count() === 1 && selection.selectedIds().join(',') === 's3' && checkOf(s4.row) === null && checkOf(s3.row).checked === true)
+
+  store.setHidden('w2', true)
+  await sleep(10)
+  check('hiding the active workspace exits multi-select', selection.isActive() === false && checkOf(s3.row) === null && badgeOf(ws2) === null && badgeOf(ws1) === null)
+
+  store.setHidden('w2', false)
+  await sleep(10)
+  const menu7 = await openMenu(ws2)
+  buttonOf(entryOf(menu7, 'select')).click()
+  await sleep(10)
+  check('w2 can enter again after unhide', selection.activeWorkspaceId() === 'w2' && checkOf(s3.row) !== null)
+  delete wsSessions.w2
+  fireClick(checkOf(s3.row))
+  await sleep(10)
+  check('a deleted workspace exits multi-select', selection.isActive() === false && checkOf(s3.row) === null && badgeOf(ws2) === null)
+  wsSessions.w2 = ['s3', 's4']
+  sessionInfo.s4 = { blank: false, title: 'Delta' }
+  const menu8 = await openMenu(ws2)
+  buttonOf(entryOf(menu8, 'select')).click()
+  await sleep(10)
+  check('the bridge can enter multi-select again before teardown', selection.activeWorkspaceId() === 'w2' && checkOf(s3.row) !== null && badgeOf(ws2) !== null)
+  dispose()
+  check('disposing the bridge removes injected checkboxes and the badge and exits the mode',
+    selection.isActive() === false && checkOf(s3.row) === null && badgeOf(ws2) === null && ws2.getAttribute('data-dsh-enh-multi-active') === null)
+}
+
+/* ------------------------------------------------------------------ *
+ * 12. Batch trash: preflight, confirmation, cascade, partial failure   *
+ * ------------------------------------------------------------------ */
+{
+  const host = makeHost()
+  const bridge = loadBundle({ host })
+  const test = bridge.exports.__test
+  const trashStore = test.createTrashStore()
+  const selection = test.createSelectionStore()
+  let sessionRefreshes = 0
+  const batchEvents = []
+  const ui = test.createTrashController(trashStore, () => msTranslate, {
+    refreshSessions: () => { sessionRefreshes += 1 },
+    onBatchFinished: (result) => {
+      batchEvents.push(result)
+      if (result.failed.length === 0) selection.exit()
+      else selection.removeIds(result.succeeded)
+    },
+  })
+  const dialog = () => trashStore.getSnapshot().dialog
+  const moveCalls = () => host.trash.calls.filter((call) => call.startsWith('move:'))
+  const moveBodies = () => (Array.isArray(host.trash.moveBodies) ? host.trash.moveBodies : [])
+  const treeText = () => JSON.stringify(test.TrashDialog({ ui: ui, t: msTranslate }))
+  const idle = (title, children = []) => ({ exists: true, located: true, running: false, title: title, workspaceTitle: 'W', children: children })
+
+  selection.enter('w1')
+  selection.toggle('s1')
+  selection.toggle('s2')
+  host.trash.inspectors = {
+    s1: idle('Alpha', [{ sessionId: 'c1', title: 'Child' }]),
+    s2: idle('Beta'),
+    c1: idle('Child'),
+  }
+  ui.beginBatchDelete(selection.selectedIds(), 'w1')
+  check('batch delete opens a loading dialog', dialog() !== null && dialog().type === 'batch-trash' && dialog().loading === true)
+  check('confirming before preflight finishes is ignored', (() => { ui.confirmBatchDelete(false); return moveCalls().length === 0 })())
+  await sleep(20)
+  const preflight = dialog()
+  check('preflight finishes cleanly and counts parents with children', preflight !== null && preflight.loading === false && preflight.issues.length === 0 && preflight.childCount === 1)
+  check('preflight inspects direct children as well as selected sessions',
+    ['inspect:s1', 'inspect:s2', 'inspect:c1'].every((call) => host.trash.calls.includes(call)))
+  const preflightTree = treeText()
+  check('the confirmation lists titles and both child choices',
+    preflightTree.includes('Alpha') && preflightTree.includes('Beta') && preflightTree.includes('仅删除所选 2 个会话') && preflightTree.includes('连同子会话一起删除'))
+  check('preflight alone sends no move request', moveCalls().length === 0)
+  ui.closeDialog()
+  check('cancelling keeps the selection and sends nothing', dialog() === null && selection.count() === 2 && selection.activeWorkspaceId() === 'w1' && moveCalls().length === 0)
+
+  ui.beginBatchDelete(selection.selectedIds(), 'w1')
+  await sleep(20)
+  const refreshesBefore = sessionRefreshes
+  ui.confirmBatchDelete(false)
+  await sleep(30)
+  equal('only-selected moves each selected session with includeChildren=false', moveCalls(), ['move:s1:false', 'move:s2:false'])
+  equal('move bodies carry the inspected titles as displayTitle', moveBodies().map((body) => [body.sessionId, body.includeChildren, body.displayTitle]), [
+    ['s1', false, 'Alpha'], ['s2', false, 'Beta'],
+  ])
+  check('a fully successful batch closes the dialog and exits the selection', dialog() === null && selection.isActive() === false && selection.count() === 0)
+  check('a successful batch refreshes sessions and reports every moved id',
+    sessionRefreshes === refreshesBefore + 1 && batchEvents.length === 1
+      && batchEvents[0].failed.length === 0 && JSON.stringify(batchEvents[0].succeeded) === JSON.stringify(['s1', 's2']))
+
+  selection.enter('w1')
+  selection.toggle('s1')
+  selection.toggle('c1')
+  selection.toggle('s2')
+  ui.beginBatchDelete(selection.selectedIds(), 'w1')
+  await sleep(20)
+  const movesBeforeCascade = moveCalls().length
+  ui.confirmBatchDelete(true)
+  await sleep(30)
+  equal('cascade deletes via the selected parent and never sends the covered child twice',
+    moveCalls().slice(movesBeforeCascade), ['move:s1:true', 'move:s2:true'])
+  check('cascade reports the covered child as moved too and exits the selection',
+    selection.isActive() === false && batchEvents.length === 2
+      && JSON.stringify(batchEvents[1].succeeded) === JSON.stringify(['s1', 'c1', 's2'])
+      && dialog() === null)
+
+  selection.enter('w1')
+  selection.toggle('r1')
+  selection.toggle('s3')
+  host.trash.inspectors = {
+    r1: Object.assign(idle('Busy'), { running: true }),
+    s3: idle('Idle'),
+  }
+  ui.beginBatchDelete(['r1', 's3'], 'w1')
+  await sleep(20)
+  check('a running selected session blocks the whole batch',
+    dialog().issues.length === 1 && dialog().issues[0].sessionId === 'r1' && dialog().issues[0].reason === 'running')
+  const movesBeforeBlocked = moveCalls().length
+  ui.confirmBatchDelete(false)
+  await sleep(10)
+  check('a blocked batch cannot be confirmed', moveCalls().length === movesBeforeBlocked)
+  const blockedTree = treeText()
+  check('the blocked dialog names the session and explains why', blockedTree.includes('Busy') && blockedTree.includes('会话正在运行，无法删除') && blockedTree.includes('返回选择'))
+  ui.closeDialog()
+  check('closing a blocked batch keeps the selection', selection.activeWorkspaceId() === 'w1' && selection.selectedIds().join(',') === 'r1,s3')
+
+  selection.exit()
+  selection.enter('w1')
+  selection.toggle('p1')
+  host.trash.inspectors = {
+    p1: idle('Parent', [{ sessionId: 'k1', title: 'Kid' }]),
+    k1: Object.assign(idle('Kid'), { running: true }),
+  }
+  ui.beginBatchDelete(['p1'], 'w1')
+  await sleep(20)
+  check('a running child is reported as child-running',
+    dialog().issues.length === 1 && dialog().issues[0].sessionId === 'k1' && dialog().issues[0].reason === 'child-running')
+  check('the running child dialog explains the blocked cascade', treeText().includes('子会话「Kid」正在运行，无法连同删除'))
+  ui.closeDialog()
+
+  selection.exit()
+  selection.enter('w1')
+  selection.toggle('m1')
+  host.trash.inspectors = { m1: Object.assign(idle('Ghost'), { exists: false }) }
+  ui.beginBatchDelete(['m1'], 'w1')
+  await sleep(20)
+  check('a missing selected session blocks the batch with session-not-found',
+    dialog().issues.length === 1 && dialog().issues[0].reason === 'session-not-found' && treeText().includes('Ghost') && treeText().includes('会话不存在'))
+  ui.closeDialog()
+
+  selection.exit()
+  selection.enter('w1')
+  selection.toggle('g1')
+  selection.toggle('g2')
+  selection.toggle('g3')
+  host.trash.inspectors = { g1: idle('One'), g2: idle('Two'), g3: idle('Three') }
+  host.trash.moveFailures = { g2: 'session-running' }
+  const movesBeforePartial = moveCalls().length
+  ui.beginBatchDelete(['g1', 'g2', 'g3'], 'w1')
+  await sleep(20)
+  const refreshesBeforePartial = sessionRefreshes
+  ui.confirmBatchDelete(false)
+  ui.confirmBatchDelete(false)
+  await sleep(40)
+  equal('a partial failure continues with the remaining targets exactly once',
+    moveCalls().slice(movesBeforePartial), ['move:g1:false', 'move:g2:false', 'move:g3:false'])
+  const partial = dialog()
+  check('partial failure keeps the dialog open with failures and succeeded count',
+    partial !== null && partial.busy === false && partial.failures.length === 1 && partial.failures[0].sessionId === 'g2' && partial.succeededCount === 2)
+  check('successful ids leave the selection while the failed id stays selected',
+    selection.activeWorkspaceId() === 'w1' && JSON.stringify(selection.selectedIds()) === JSON.stringify(['g2']))
+  check('partial failure refreshes sessions and reports the hook result',
+    sessionRefreshes === refreshesBeforePartial + 1 && batchEvents.length === 3 && batchEvents[2].failed.length === 1 && batchEvents[2].succeeded.join(',') === 'g1,g3')
+  const partialTree = treeText()
+  check('the partial failure dialog lists failed title and reason',
+    partialTree.includes('Two') && partialTree.includes('会话正在运行，无法删除') && partialTree.includes('已删除 2 个所选会话，1 个失败'))
+  const movesAtPartial = moveCalls().length
+  ui.confirmBatchDelete(false)
+  await sleep(10)
+  check('a failed batch is not resubmitted without reopening it', moveCalls().length === movesAtPartial)
+  ui.closeDialog()
+  check('closing after partial failure keeps the failed selection', dialog() === null && selection.selectedIds().join(',') === 'g2')
+
+  delete host.trash.moveFailures.g2
+  const refreshesBeforeRetry = sessionRefreshes
+  ui.beginBatchDelete(selection.selectedIds(), 'w1')
+  await sleep(20)
+  check('retrying inspects only the remaining selected id',
+    dialog().sessionIds.length === 1 && dialog().sessionIds[0] === 'g2' && dialog().issues.length === 0)
+  ui.confirmBatchDelete(false)
+  await sleep(30)
+  equal('retry moves the remaining session', moveCalls().slice(-1), ['move:g2:false'])
+  check('successful retry exits the selection and closes the dialog',
+    selection.isActive() === false && dialog() === null && sessionRefreshes === refreshesBeforeRetry + 1
+      && batchEvents.length === 4 && batchEvents[3].failed.length === 0)
+
+  // Three-level chain P → C → G, all selected: the Host cascade is one level
+  // deep, so G needs its own move after its parent C is covered by P.
+  selection.enter('w1')
+  selection.toggle('p')
+  selection.toggle('c')
+  selection.toggle('g')
+  host.trash.inspectors = {
+    p: idle('P', [{ sessionId: 'c', title: 'C' }]),
+    c: idle('C', [{ sessionId: 'g', title: 'G' }]),
+    g: idle('G'),
+  }
+  const movesBeforeChain = moveCalls().length
+  ui.beginBatchDelete(['p', 'c', 'g'], 'w1')
+  await sleep(20)
+  ui.confirmBatchDelete(true)
+  await sleep(30)
+  equal('a three-level selection still sends the selected grandchild',
+    moveCalls().slice(movesBeforeChain), ['move:p:true', 'move:g:true'])
+  check('the three-level cascade exits cleanly and reports every moved id',
+    selection.isActive() === false && dialog() === null && batchEvents.length === 5
+      && JSON.stringify(batchEvents[4].succeeded) === JSON.stringify(['p', 'c', 'g']) && batchEvents[4].failed.length === 0)
+
+  // Existing single-delete code path is untouched.
+  host.trash.inspectors = undefined
+  host.trash.inspector = idle('Solo')
+  ui.beginDelete('solo', 'Solo')
+  await sleep(20)
+  ui.confirmDelete(false)
+  await sleep(20)
+  check('single delete still sends its original request shape',
+    moveCalls().slice(-1).join('') === 'move:solo:false' && moveBodies().slice(-1)[0].displayTitle === 'Solo' && dialog() === null)
 }
 
 /* ------------------------------------------------------------------ *

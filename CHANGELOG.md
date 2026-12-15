@@ -10,6 +10,35 @@ menu enhancements without changing the package name again.
 
 ## [Unreleased]
 
+## [1.4.0] — 2026-12-15
+
+### Added
+
+- Workspace-scoped multi-select for sessions. Each workspace row's `…` menu gains
+  **Select sessions**; while that workspace is selecting, its visible non-blank session
+  rows show a leading checkbox and the workspace title row shows a **Selecting** badge.
+  Clicking a checkbox only toggles the selection; clicking a session title still opens it.
+- While one workspace is selecting, every other workspace menu keeps **Select sessions**
+  visible but disabled, so the selection can never span workspaces. The active workspace's
+  menu shows **Delete selected sessions (n)** (disabled at zero) and **Cancel selection**.
+  Hiding or deleting the selecting workspace exits the mode automatically.
+- Batch **Delete selected sessions** preflight and confirmation through the existing
+  restorable trash API: selected sessions and their direct children are inspected first, a
+  running session blocks the whole batch, child sessions can be kept or moved together, and
+  moves run sequentially. Parents already moving their selected direct children do not send
+  those children twice. Full success exits multi-select; partial failures keep the failed
+  sessions selected and list their errors for a retry. Existing single-session deletion is
+  unchanged.
+- English and Chinese copy, light/dark token-based styles, and new fake-DOM / fake-fetch
+  checks in `test/verify.mjs` for the selection store, menus, checkboxes, row repaints,
+  scope locking, workspace marker, workspace hide/delete cleanup, preflight blocking,
+  cascade de-duplication, partial failure, retry and single-delete regression.
+
+### Changed
+
+- Bumped the package version to 1.4.0 and documented multi-select in the English and
+  Chinese READMEs.
+
 ## [1.3.0] — 2026-12-15
 
 ### Added

@@ -10,7 +10,7 @@ everyday operations the shipped workspace menus are missing. It is deliberately 
 after the *area* rather than one feature, so new menu enhancements can be added without
 renaming the package again.
 
-Today it ships four things:
+Today it ships five things:
 
 | Where | Entry | What it does |
 | --- | --- | --- |
@@ -18,6 +18,7 @@ Today it ships four things:
 | Workspace row → "…" menu | **Hide workspace** / **Unhide workspace** | Hides the workspace and every session it owns from the sidebar |
 | Sidebar → View options | **Show hidden workspaces (N)** | Reveals hidden workspaces again so they can be restored |
 | Session row → "…" menu | **Move to Trash** | Moves the session's files to `$DSH_HOME/trash`, restorable from Settings → Plugins → Trash |
+| Workspace row → "…" menu | **Select sessions** | Workspace-scoped multi-select with a leading checkbox on its visible session rows; re-open the menu to **Delete selected sessions (n)** or **Cancel selection** |
 
 Almost display-only by design:
 
@@ -142,6 +143,39 @@ re-attached to their original workspace when it still exists, otherwise re-group
 cwd. `Empty trash` only removes `$DSH_HOME/trash/sessions/*` — it never touches DSH's own
 `sessions/` directory.
 
+### Select and delete several sessions
+
+1. Open the workspace row's "…" menu and choose **Select sessions**. The workspace title row
+   shows a **Selecting** badge, and only that workspace's visible, non-blank session rows gain
+   a leading checkbox. Other workspaces, nested workspaces and unowned sessions stay
+   unchanged; the blank "New session" row has no checkbox.
+2. Tick the checkboxes. Clicking a checkbox toggles the selection without opening the
+   session; clicking a session title still opens it and keeps the selection. Selection state
+   lives in page memory only, so reloading the page leaves the mode.
+3. Re-open the same workspace's menu. It now shows **Delete selected sessions (n)** (disabled
+   at n = 0) and **Cancel selection** instead of **Select sessions**. While one workspace is
+   selecting, other workspace menus keep **Select sessions** visible but disabled.
+4. **Delete selected sessions (n)** first inspects every chosen session and its direct
+   children, then opens a confirmation. A running selected session, or a running direct
+   child, blocks the whole batch: close the dialog, stop it or deselect it, then retry. If
+   any chosen session has child sessions, the dialog offers **Delete only the n selected
+   sessions** or **Delete with child sessions** (which also moves unselected direct children,
+   as in single-session deletion). Cancelling keeps the selection.
+5. Confirming moves the targets one by one through the same restorable trash API used by
+   the single-session entry. A selected parent already covering its selected direct children
+   is not asked to delete those children twice. Full success clears the selection, exits
+   multi-select and refreshes the session and trash lists. On a partial failure the moved
+   sessions leave the selection and refresh the lists, while the failed sessions stay ticked
+   and the dialog lists them with their errors; close it to retry from the workspace menu or
+   choose **Cancel selection**.
+6. Hiding or deleting the selecting workspace exits multi-select automatically. The badge,
+   row highlight and every injected checkbox are removed.
+
+Multi-select is strictly workspace-scoped: the selection never spans workspaces, and a
+batch delete only targets sessions of the workspace whose menu opened the dialog. The mode
+is not persisted to the Host, and no existing single-session delete or trash behavior
+changes.
+
 ## Themes
 
 Every color in the injected UI is a DSH semantic `--dsw-*` token from
@@ -175,7 +209,9 @@ screenshot-based visual regression suite.
 - **Menu entries** are DOM additions. The shipped Workspace row menu and View options menu
   are hardcoded arrays with no slot in DSH 0.3.0-rc.2, so the plugin appends entries that
   clone the shipped item's own classes. A `MutationObserver` finds the menu portal after it
-  opens. The session menu entry, trash tab, sidebar footer action and overlays are **real
+  opens. In multi-select mode the same bridge inserts a leading checkbox into the active
+  workspace's non-blank session rows and a **Selecting** badge into its title row,
+  re-attaching them after React repaints. The session menu entry, trash tab, sidebar footer action and overlays are **real
   slots** (`sidebar.workspaces.session.menu.item`, `plugins.tab`, `sidebar.footer.action`,
   `shell.overlay`), not DOM injections. `plugins.tab` replaces the `settings.plugins.tab` slot
   removed in DSH 0.3.
