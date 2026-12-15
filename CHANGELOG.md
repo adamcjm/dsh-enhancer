@@ -10,6 +10,28 @@ menu enhancements without changing the package name again.
 
 ## [Unreleased]
 
+## [1.6.0] — 2026-12-15
+
+### Changed
+
+- Removed the session-row blue dot introduced in 1.5.0. DSH already marks
+  completed-but-unread session rows with its own status dot; the enhancer now
+  leaves session rows entirely to DSH and injects no session-row marker.
+- Replaced the workspace blue halo dot with an exact DOM/CSS twin of DSH's
+  `StateDot({ state: 'done' })`: a 10px flex-none inline box whose `::after`
+  paints a 6px `currentColor` core at `inset: 20%`, using the official
+  `--dsw-alias-state-success-primary` token. No halo and no custom blue.
+- The workspace green dot appears only while the workspace's `sessionIds`
+  contain an eligible main, non-blank, non-archived session with
+  `completionUnread=true`, `completionFailed!==true`, `running!==true`, and no
+  pending interaction. Failed unread sessions (native red dot), running
+  sessions, pending-interaction sessions, archived/blank/subagent/side rows do
+  not light the green workspace dot. Manual unread on an idle successful
+  session does. Reading all eligible sessions removes the workspace dot.
+- Updated the fake-DOM, workspace-subscription, repaint/misplacement and theme
+  contract tests for the workspace-only official-style green dot (session-row
+  injections must be absent; green dot declarations must match `StateDot done`).
+
 ## [1.5.0] — 2026-12-15
 
 ### Added

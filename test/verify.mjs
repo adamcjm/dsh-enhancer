@@ -1545,7 +1545,7 @@ const msTranslate = (key, vars) => {
 }
 
 /* ------------------------------------------------------------------ *
- * 13. Completed-unread blue dots: session rows + workspace aggregate  *
+ * 13. Workspace green done dot: official-style aggregate only          *
  * ------------------------------------------------------------------ */
 {
   const holder = { workspaceRows: [], sessionRows: [] }
@@ -1564,7 +1564,7 @@ const msTranslate = (key, vars) => {
       },
     }
   })()
-  const makeUnreadWorkspaceRow = (id) => {
+  const makeWorkspaceRow = (id) => {
     const row = makeRichElement('div')
     row.setAttribute('data-row-key', 'workspace:' + id)
     row.closest = (selector) => (selector === '[data-row-key^="workspace:"]' ? row : null)
@@ -1588,7 +1588,7 @@ const msTranslate = (key, vars) => {
     }
     return { row, box, title }
   }
-  const makeUnreadSessionRow = (id, titleText) => {
+  const makeSessionRow = (id, titleText) => {
     const row = makeRichElement('div')
     row.setAttribute('data-row-key', 'session:' + id)
     const slot = makeRichElement('span')
@@ -1599,20 +1599,20 @@ const msTranslate = (key, vars) => {
     row.appendChild(slot)
     row.appendChild(title)
     row.querySelector = (selector) => (selector === '[class*="title"]' ? title : null)
-    row.addEventListener('click', () => { row.openCount = (row.openCount || 0) + 1 })
     return { row, title }
   }
-  const w1 = makeUnreadWorkspaceRow('w1')
-  const w2 = makeUnreadWorkspaceRow('w2')
-  const w3 = makeUnreadWorkspaceRow('w3')
-  const s1 = makeUnreadSessionRow('s1', 'Alpha')
-  const s2 = makeUnreadSessionRow('s2', 'Beta')
-  const sArch = makeUnreadSessionRow('s-arch', 'Archived')
-  const blank = makeUnreadSessionRow('blank1', '新会话')
-  const s3 = makeUnreadSessionRow('s3', 'Sub')
-  const s4 = makeUnreadSessionRow('s4', 'Side')
+  const w1 = makeWorkspaceRow('w1')
+  const w2 = makeWorkspaceRow('w2')
+  const w3 = makeWorkspaceRow('w3')
+  const s1 = makeSessionRow('s1', 'Alpha')
+  const s2 = makeSessionRow('s2', 'Beta')
+  const sArch = makeSessionRow('s-arch', 'Archived')
+  const blank = makeSessionRow('blank1', '新会话')
+  const s3 = makeSessionRow('s3', 'Sub')
+  const s4 = makeSessionRow('s4', 'Side')
+  const allSessions = [s1, s2, sArch, blank, s3, s4]
   holder.workspaceRows = [w1.row, w2.row, w3.row]
-  holder.sessionRows = [s1.row, s2.row, sArch.row, blank.row, s3.row, s4.row]
+  holder.sessionRows = allSessions.map((item) => item.row)
   const wsSessions = { w1: ['s1', 's2', 's-arch', 'blank1'], w2: ['s3'], w3: ['s4'] }
   const sessionInfo = {
     s1: { blank: false, title: 'Alpha', main: true },
@@ -1653,7 +1653,8 @@ const msTranslate = (key, vars) => {
       return () => { statusListener = null }
     },
   })
-  const dots = (row) => row.children.filter((child) => child.className === 'dsh-enh-unread-dot')
+  const dots = (row) => row.children.filter((child) => child.className === 'dsh-enh-ws-done-dot')
+  const anyUnreadClass = (row) => row.children.some((child) => typeof child.className === 'string' && child.className.includes('unread-dot'))
   const indexBefore = (row, dot, reference) => row.children.indexOf(dot) === row.children.indexOf(reference) - 1
   const setStatus = async (id, status) => {
     if (status === null) statuses.delete(id)
@@ -1661,18 +1662,18 @@ const msTranslate = (key, vars) => {
     if (statusListener !== null) statusListener()
     await sleep(10)
   }
+  const noSessionDots = () => allSessions.every((item) => dots(item.row).length === 0 && !anyUnreadClass(item.row))
   const idleUnread = { completionUnread: true, running: false, completionFailed: false, pendingInteraction: undefined }
   await sleep(10)
-  check('no unread status means no dots on sessions or workspaces', dots(s1.row).length === 0 && dots(w1.row).length === 0)
+  check('no status means no workspace done dot and no injected session marker', dots(w1.row).length === 0 && noSessionDots())
 
   await setStatus('s1', idleUnread)
-  check('an idle unread main session gets exactly one dot immediately before its title',
-    dots(s1.row).length === 1 && dots(s1.row)[0].getAttribute('data-dsh-enh-unread-for') === 'session'
-      && indexBefore(s1.row, dots(s1.row)[0], s1.title) && dots(s1.row)[0].getAttribute('aria-hidden') === 'true')
-  check('the owning workspace gets one dot immediately before its title box',
-    dots(w1.row).length === 1 && dots(w1.row)[0].getAttribute('data-dsh-enh-unread-for') === 'workspace'
-      && indexBefore(w1.row, dots(w1.row)[0], w1.box))
-  check('other sessions and workspaces show no dot', dots(s2.row).length === 0 && dots(w2.row).length === 0 && dots(w3.row).length === 0)
+  check('a green done session never receives an injected session-row dot', noSessionDots())
+  check('the owning workspace gets exactly one official-style done dot immediately before projectText',
+    dots(w1.row).length === 1 && dots(w1.row)[0].getAttribute('data-state') === 'done'
+      && dots(w1.row)[0].getAttribute('data-dsh-enh-ws-done') !== null
+      && dots(w1.row)[0].getAttribute('aria-hidden') === 'true' && indexBefore(w1.row, dots(w1.row)[0], w1.box))
+  check('other workspaces show no dot', dots(w2.row).length === 0 && dots(w3.row).length === 0)
 
   // React collapses the workspace: session rows leave the DOM. A workspace
   // model update alone must still update the aggregated workspace dot.
@@ -1698,81 +1699,79 @@ const msTranslate = (key, vars) => {
   holder.sessionRows = savedSessionRows
   observerCallback()
   await sleep(10)
-  check('expanding the workspace brings back the unread session dot', dots(s1.row).length === 1 && dots(w1.row).length === 1)
+  check('expanding the workspace keeps the workspace dot and still injects no session dot', dots(w1.row).length === 1 && noSessionDots())
 
   await setStatus('s1', { completionUnread: true, running: true })
-  check('a running session hides its dot and is ignored by the workspace aggregate', dots(s1.row).length === 0 && dots(w1.row).length === 0)
+  check('a running unread session does not light the workspace', dots(w1.row).length === 0)
   await setStatus('s2', idleUnread)
-  check('a second idle unread session lights itself and the workspace while s1 runs', dots(s2.row).length === 1 && dots(w1.row).length === 1)
+  check('another idle green-done session lights the workspace while s1 runs', dots(w1.row).length === 1 && noSessionDots())
   await setStatus('s2', { completionUnread: false, running: false })
-  check('reading s2 removes its dot and the workspace dot when nothing else is unread and idle', dots(s2.row).length === 0 && dots(w1.row).length === 0)
+  check('reading s2 clears the workspace dot when nothing else is green and done', dots(w1.row).length === 0)
   await setStatus('s1', idleUnread)
-  check('s1 lights again once it is idle and still unread', dots(s1.row).length === 1 && dots(w1.row).length === 1)
+  check('s1 lights the workspace again once it is idle and still green-done unread', dots(w1.row).length === 1 && noSessionDots())
   await setStatus('s1', { completionUnread: true, running: false, completionFailed: true })
-  check('a failed unread completion still shows the blue dot', dots(s1.row).length === 1 && dots(w1.row).length === 1)
+  check('a failed unread session (native red dot) does not light the green workspace dot', dots(w1.row).length === 0)
   await setStatus('s1', { completionUnread: false, running: false, completionFailed: false })
-  check('marking read removes the failed dot as well', dots(s1.row).length === 0 && dots(w1.row).length === 0)
-  await setStatus('s1', { completionUnread: true, running: undefined })
-  check('an explicit unread mark (running undefined) lights the dot', dots(s1.row).length === 1 && dots(w1.row).length === 1)
+  check('marking a failed session read leaves the workspace without a green dot', dots(w1.row).length === 0)
+  await setStatus('s1', { completionUnread: true, running: undefined, completionFailed: false, pendingInteraction: undefined })
+  check('an explicit unread mark on an idle successful session lights the green workspace dot', dots(w1.row).length === 1)
+  await setStatus('s1', { completionUnread: true, running: false, completionFailed: false, pendingInteraction: 'question' })
+  check('an unread session waiting for user interaction does not light the green workspace dot', dots(w1.row).length === 0)
+  await setStatus('s1', idleUnread)
+  check('resolving the pending interaction reveals the green workspace dot again', dots(w1.row).length === 1)
   await setStatus('s1', { completionUnread: false, running: false })
 
   await setStatus('s-arch', idleUnread)
-  check('archived unread sessions have no dot and do not light the workspace', dots(sArch.row).length === 0 && dots(w1.row).length === 0)
+  check('archived unread sessions do not light the workspace', dots(w1.row).length === 0)
   await setStatus('s3', idleUnread)
   await setStatus('s4', idleUnread)
-  check('subagent and side sessions have no dot and do not light their workspaces',
-    dots(s3.row).length === 0 && dots(s4.row).length === 0 && dots(w2.row).length === 0 && dots(w3.row).length === 0)
+  check('subagent and side sessions do not light their workspaces', dots(w2.row).length === 0 && dots(w3.row).length === 0)
   await setStatus('blank1', idleUnread)
-  check('a blank session has no dot and does not light the workspace', dots(blank.row).length === 0 && dots(w1.row).length === 0)
+  check('a blank session does not light the workspace', dots(w1.row).length === 0)
   await setStatus('s2', idleUnread)
-  check('one unread main session lights the workspace even with unread archived/blank/subagent rows present',
-    dots(w1.row).length === 1 && dots(s2.row).length === 1 && dots(sArch.row).length === 0 && dots(blank.row).length === 0)
+  check('one green-done main session lights the workspace even with archived/blank/subagent rows present',
+    dots(w1.row).length === 1 && dots(w2.row).length === 0 && dots(w3.row).length === 0 && noSessionDots())
   await setStatus('s2', { completionUnread: false, running: false })
-  check('when the last eligible unread session is read the workspace dot disappears', dots(w1.row).length === 0)
+  check('when the last eligible green-done session is read the workspace dot disappears', dots(w1.row).length === 0 && noSessionDots())
 
   await setStatus('s1', idleUnread)
-  const oldSessionDot = dots(s1.row)[0]
-  oldSessionDot.remove()
-  observerCallback()
-  await sleep(10)
-  const newSessionDot = dots(s1.row)[0]
-  check('a repainted session row regains exactly one correctly placed dot',
-    newSessionDot !== undefined && newSessionDot !== oldSessionDot && dots(s1.row).length === 1 && indexBefore(s1.row, newSessionDot, s1.title))
   const oldWorkspaceDot = dots(w1.row)[0]
   oldWorkspaceDot.remove()
   observerCallback()
   await sleep(10)
   const newWorkspaceDot = dots(w1.row)[0]
-  check('a repainted workspace row regains exactly one correctly placed dot',
-    newWorkspaceDot !== undefined && newWorkspaceDot !== oldWorkspaceDot && dots(w1.row).length === 1 && indexBefore(w1.row, newWorkspaceDot, w1.box))
+  check('a repainted workspace row regains exactly one correctly placed green dot',
+    newWorkspaceDot !== undefined && newWorkspaceDot !== oldWorkspaceDot && dots(w1.row).length === 1
+      && indexBefore(w1.row, newWorkspaceDot, w1.box) && noSessionDots())
 
   // React can also move an already-attached dot without removing it from the
-  // row (e.g. by inserting its own nodes before it). The next scan must put it
-  // back directly before the title, without creating a duplicate.
-  const attachedDot = dots(s1.row)[0]
-  s1.row.children.splice(s1.row.children.indexOf(attachedDot), 1)
-  s1.row.children.push(attachedDot)
-  check('the test setup leaves the dot attached but after the title', attachedDot.nextElementSibling === null && !indexBefore(s1.row, attachedDot, s1.title))
+  // row. The next scan must put it back directly before projectText.
+  const attachedDot = dots(w1.row)[0]
+  w1.row.children.splice(w1.row.children.indexOf(attachedDot), 1)
+  w1.row.children.push(attachedDot)
+  check('the test setup leaves the workspace dot attached but after projectText',
+    attachedDot.nextElementSibling === null && !indexBefore(w1.row, attachedDot, w1.box))
   observerCallback()
   await sleep(10)
-  check('an attached but misplaced dot is moved back before the title',
-    dots(s1.row).length === 1 && dots(s1.row)[0] === attachedDot && indexBefore(s1.row, attachedDot, s1.title))
+  check('an attached but misplaced workspace dot is moved back before projectText',
+    dots(w1.row).length === 1 && dots(w1.row)[0] === attachedDot && indexBefore(w1.row, attachedDot, w1.box))
 
   selection.enter('w1')
   await sleep(10)
-  check('multi-select checkboxes coexist with the unread dot and stay first in the row',
-    s1.row.children[0].className === 'dsh-enh-row-check' && dots(s1.row).length === 1 && indexBefore(s1.row, dots(s1.row)[0], s1.title))
+  check('multi-select checkboxes coexist with the workspace green dot and stay first in the row',
+    s1.row.children[0].className === 'dsh-enh-row-check' && dots(w1.row).length === 1 && noSessionDots())
   selection.toggle('s1')
   await sleep(10)
-  check('selecting a session does not remove or duplicate its unread dot or the workspace dot',
-    dots(s1.row).length === 1 && indexBefore(s1.row, dots(s1.row)[0], s1.title) && dots(w1.row).length === 1)
+  check('selecting a session does not remove or duplicate the workspace dot or add a session dot',
+    dots(w1.row).length === 1 && noSessionDots() && indexBefore(w1.row, dots(w1.row)[0], w1.box))
   selection.exit()
   await sleep(10)
-  check('leaving multi-select keeps the unread dots', dots(s1.row).length === 1 && dots(w1.row).length === 1 && s1.row.children[0] !== dots(s1.row)[0])
+  check('leaving multi-select keeps the workspace dot and removes the checkbox without adding a session dot',
+    dots(w1.row).length === 1 && s1.row.children[0] !== dots(w1.row)[0] && noSessionDots())
 
   dispose()
-  check('disposing removes all dots and unsubscribes from the reading table',
-    statusListener === null && workspaceListener === null && [s1, s2, sArch, blank, s3, s4].every((item) => dots(item.row).length === 0)
+  check('disposing removes all workspace dots and unsubscribes from the reading and workspace tables',
+    statusListener === null && workspaceListener === null && noSessionDots()
       && [w1, w2, w3].every((item) => dots(item.row).length === 0))
 }
 

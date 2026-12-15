@@ -454,10 +454,33 @@ const requiredSelectors = [
   '.dsh-enh-btn', '.dsh-enh-btn-primary', '.dsh-enh-btn-danger', '.dsh-enh-notice',
   '.dsh-enh-overlay', '.dsh-enh-dialog', '.dsh-enh-dialog-body', '.dsh-enh-dialog-error',
   '.dsh-enh-dialog-note', '.dsh-enh-footer-button', '.dsh-enh-footer-badge', '.dsh-enh-icon-button',
-  '.dsh-enh-unread-dot',
+  '.dsh-enh-ws-done-dot', '.dsh-enh-ws-done-dot::after',
 ]
 const absentSelectors = requiredSelectors.filter((selector) => !ruleBySelector.has(selector))
 check('all public UI class selectors remain present', absentSelectors.length === 0, absentSelectors.join(', '))
+// Match DSH's StateDot({ state: 'done' }) exactly: a 10px flex-none inline
+// box whose ::after inset 20% paints the 6px currentColor core from the
+// official success token. No halo, no custom blue, no session-row dot styles.
+for (const [selector, property, expected] of [
+  ['.dsh-enh-ws-done-dot', 'position', 'relative'],
+  ['.dsh-enh-ws-done-dot', 'display', 'inline-block'],
+  ['.dsh-enh-ws-done-dot', 'flex', 'none'],
+  ['.dsh-enh-ws-done-dot', 'width', '10px'],
+  ['.dsh-enh-ws-done-dot', 'height', '10px'],
+  ['.dsh-enh-ws-done-dot', 'color', 'var(--dsw-alias-state-success-primary)'],
+  ['.dsh-enh-ws-done-dot::after', 'content', "''"],
+  ['.dsh-enh-ws-done-dot::after', 'position', 'absolute'],
+  ['.dsh-enh-ws-done-dot::after', 'inset', '20%'],
+  ['.dsh-enh-ws-done-dot::after', 'border-radius', '50%'],
+  ['.dsh-enh-ws-done-dot::after', 'corner-shape', 'round'],
+  ['.dsh-enh-ws-done-dot::after', 'background', 'currentColor'],
+]) {
+  check(`workspace done dot matches StateDot: ${selector} ${property}`,
+    declaration(selector, property) === expected, declaration(selector, property))
+}
+check('session-row blue dot styles and halo are removed',
+  !css.includes('dsh-enh-unread-dot') && ruleBySelector.get('.dsh-enh-ws-done-dot')?.declarations['box-shadow'] === undefined
+    && css.includes('.dsh-enh-ws-done-dot'))
 
 /* ------------------------------------------------------------------ *
  * 5. Evaluate real light / dark colors and contrast                    *
