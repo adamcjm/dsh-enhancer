@@ -117,6 +117,9 @@ the permanent-delete tombstones described below.
 
 **Session row → "…" menu → Move to Trash.**
 
+The **Move to Trash** entry is painted with DSH's danger/error color and danger hover
+background, matching the native **Delete workspace** action.
+
 - A **running** session is refused: the dialog says so and offers only Close. Stop the
   session first.
 - A session with **child sessions** (sub-agents) asks what to do:
@@ -166,6 +169,8 @@ in [docs/ghost-sessions.md](docs/ghost-sessions.md).
    shows a **Selecting** badge, and only that workspace's visible, non-blank session rows gain
    a leading checkbox. Other workspaces, nested workspaces and unowned sessions stay
    unchanged; the blank "New session" row has no checkbox.
+   While selecting, the active workspace's menu shows **Delete selected sessions (N)** in
+   DSH's danger/error color (button, icon, label and danger hover background).
 2. Tick the checkboxes. Clicking a checkbox toggles the selection without opening the
    session; clicking a session title still opens it and keeps the selection. Selection state
    lives in page memory only, so reloading the page leaves the mode.

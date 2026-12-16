@@ -10,6 +10,17 @@ menu enhancements without changing the package name again.
 
 ## [Unreleased]
 
+## [1.6.3] — 2026-12-16
+
+### Fixed
+
+- The session-row **Move to Trash** menu entry and the workspace multi-select
+  menu's **Delete selected sessions (N)** entry now use DSH's danger/error
+  color for the button, icon and label, with the danger hover background,
+  matching the native **Delete workspace** action instead of inheriting the
+  default label color. Added DOM class checks for both entries and theme
+  token checks for the danger label/hover declarations.
+
 ## [1.6.2] — 2026-12-15
 
 ### Fixed

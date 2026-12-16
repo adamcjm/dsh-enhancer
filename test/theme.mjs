@@ -456,6 +456,8 @@ const requiredSelectors = [
   '.dsh-enh-dialog-note', '.dsh-enh-footer-button', '.dsh-enh-footer-badge', '.dsh-enh-icon-button',
   '.dsh-enh-ws-done-dot', '.dsh-enh-ws-done-dot::after',
   '.dsh-enh-trash-list',
+  'button.dsh-enh-menu-item-danger', 'button.dsh-enh-menu-item-danger:hover',
+  '.dsh-enh-menu-item-danger .dsh-enh-menu-danger-color',
 ]
 const absentSelectors = requiredSelectors.filter((selector) => !ruleBySelector.has(selector))
 check('all public UI class selectors remain present', absentSelectors.length === 0, absentSelectors.join(', '))
@@ -495,6 +497,10 @@ check('only the trash list owns vertical scrolling in the modal',
     && declaration('.dsh-enh-trash-list', 'display') === 'flex')
 check('the modal header, notice and empty-trash footer never shrink away',
   declaration('.dsh-enh-trash-modal .dsh-enh-trash-head,.dsh-enh-trash-modal .dsh-enh-trash-foot,.dsh-enh-trash-modal .dsh-enh-notice', 'flex') === 'none')
+check('the bulk-delete workspace menu entry uses danger label and hover tokens',
+  declaration('button.dsh-enh-menu-item-danger', 'color') === 'var(--dsw-alias-state-error-primary)'
+    && declaration('button.dsh-enh-menu-item-danger:hover', 'background') === 'var(--dsw-alias-interactive-bg-hover-danger)'
+    && declaration('.dsh-enh-menu-item-danger .dsh-enh-menu-danger-color', 'color') === 'var(--dsw-alias-state-error-primary)')
 
 /* ------------------------------------------------------------------ *
  * 5. Evaluate real light / dark colors and contrast                    *

@@ -1041,6 +1041,10 @@ equal('unknown menu text is ignored', t.menuKindFromText('Copy Session ID'), nul
   })
   check('the menu item renders a menuitem button', menuItem.type === 'button' && menuItem.props.role === 'menuitem')
   check('the menu item carries the localized label', JSON.stringify(menuItem).includes('移到回收站'))
+  check('the move-to-trash menu item paints its button, icon and label with the danger role',
+    menuItem.props.className.includes('dsh-enh-menu-item-danger')
+      && menuItem.children[0].props.className.includes('dsh-enh-menu-danger-color')
+      && menuItem.children[1].props.className.includes('dsh-enh-menu-danger-color'))
   menuItem.props.onClick({ preventDefault: () => {}, stopPropagation: () => {} })
   await sleep(20)
   check('clicking the menu item asks the Host to inspect', host.trash.calls.includes('inspect:sess-1'))
@@ -1410,6 +1414,11 @@ const msTranslate = (key, vars) => {
   const menu3 = await openMenu(ws1)
   equal('active workspace menu shows bulk delete and cancel', kindsOf(menu3), ['open', 'hide', 'bulk', 'cancelSelect'])
   equal('bulk delete carries the selected count', labelOf(entryOf(menu3, 'bulk')), '删除所选(2)会话')
+  const bulkButton = buttonOf(entryOf(menu3, 'bulk'))
+  check('bulk delete paints its button, icon and label with the danger role',
+    bulkButton.className.includes('dsh-enh-menu-item-danger')
+      && bulkButton.children[0].className.includes('dsh-enh-menu-danger-color')
+      && bulkButton.children[1].className.includes('dsh-enh-menu-danger-color'))
   equal('cancel entry is localized', labelOf(entryOf(menu3, 'cancelSelect')), '取消多选会话')
   check('bulk delete is enabled with two selected', buttonOf(entryOf(menu3, 'bulk')).disabled === false)
   fireClick(checkOf(s1.row))
