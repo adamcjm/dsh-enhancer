@@ -265,6 +265,7 @@ function makeHost(options = {}) {
     purgedSessionIds: Array.isArray(options.purgedSessionIds) ? [...options.purgedSessionIds] : [],
     showHidden: options.showHidden === true,
     legacyCleanupDone: options.legacyCleanupDone === true,
+    trashRetentionDays: Number.isInteger(options.trashRetentionDays) ? options.trashRetentionDays : 30,
     updatedAt: null,
   }
   const calls = { state: 0, mutate: [], open: [] }
@@ -289,6 +290,8 @@ function makeHost(options = {}) {
       state.showHidden = mutation.value === true
     } else if (mutation.type === 'setLegacyCleanupDone') {
       state.legacyCleanupDone = mutation.value === true
+    } else if (mutation.type === 'setTrashRetentionDays' && Number.isInteger(mutation.days)) {
+      state.trashRetentionDays = mutation.days
     } else if (mutation.type === 'addPurgedSessions' && Array.isArray(mutation.sessionIds)) {
       const purged = new Set(state.purgedSessionIds)
       for (const id of mutation.sessionIds) purged.add(id)
@@ -312,7 +315,7 @@ function makeHost(options = {}) {
     }
     if (url === TRASH_URL && method === 'GET') {
       trash.calls.push('list')
-      return { ok: true, status: 200, json: async () => ({ ok: true, entries: trash.entries }) }
+      return { ok: true, status: 200, json: async () => ({ ok: true, entries: trash.entries, retentionDays: state.trashRetentionDays }) }
     }
     if (url === TRASH_INSPECT_URL && method === 'POST') {
       const body = JSON.parse(init.body)
@@ -474,13 +477,13 @@ check('no localStorage persistence helpers remain', t.parseStored === undefined 
  * 2. Host payload normalization                                        *
  * ------------------------------------------------------------------ */
 equal('normalizeRemoteState(junk) is empty', t.normalizeRemoteState(null), {
-  hidden: [], purgedSessionIds: [], showHidden: false, legacyCleanupDone: false,
+  hidden: [], purgedSessionIds: [], showHidden: false, legacyCleanupDone: false, trashRetentionDays: 30,
 })
 equal('normalizeRemoteState dedupes and validates ids', t.normalizeRemoteState({
   hidden: ['a', '', null, 7, 'a', 'b'],
   purgedSessionIds: ['s1', '', null, 's1', 's2'],
   showHidden: true, legacyCleanupDone: false,
-}), { hidden: ['a', 'b'], purgedSessionIds: ['s1', 's2'], showHidden: true, legacyCleanupDone: false })
+}), { hidden: ['a', 'b'], purgedSessionIds: ['s1', 's2'], showHidden: true, legacyCleanupDone: false, trashRetentionDays: 30 })
 equal('normalizeRemoteState keeps the cleanup flag', t.normalizeRemoteState({ legacyCleanupDone: true }).legacyCleanupDone, true)
 equal('normalizeRemoteState tolerates a state without tombstones', t.normalizeRemoteState({ hidden: ['w1'] }).purgedSessionIds, [])
 
@@ -726,7 +729,7 @@ equal('unknown menu text is ignored', t.menuKindFromText('Copy Session ID'), nul
 }
 
 /* ------------------------------------------------------------------ *
- * 7b. DSH 0.3.0-rc.2 client API compatibility                          *
+ * 7b. DSH 0.3.0 client API compatibility (rc.2 contract, re-verified on rc.3)                          *
  * ------------------------------------------------------------------ */
 {
   // 0.3.0-rc.2 exposes a ready Workspace baseline as { phase: 'ready', state: 'idle' }.
@@ -882,7 +885,9 @@ equal('unknown menu text is ignored', t.menuKindFromText('Copy Session ID'), nul
   const DICT = {
     'menu.trash': '移到回收站',
     'dialog.trashTitle': '移到回收站',
-    'dialog.trashBody': '将「{name}」移到回收站？',
+    'dialog.trashBody': '将「{name}」移到回收站？会话不会立即删除，可在「设置 → 插件 → 回收站」里恢复；超过 {days} 天会自动彻底删除。',
+    'dialog.batchTitle': '删除所选会话',
+    'dialog.batchBody': '将选中的 {n} 个会话移到回收站？会话不会立即删除，可在「设置 → 插件 → 回收站」里恢复；超过 {days} 天会自动彻底删除。',
     'dialog.trashConfirm': '移到回收站',
     'dialog.trashOnlyParent': '只删当前会话',
     'dialog.trashWithChildren': '连同 {n} 个子会话',
@@ -900,7 +905,7 @@ equal('unknown menu text is ignored', t.menuKindFromText('Copy Session ID'), nul
     'common.untitled': '未命名会话',
     'common.noWorkspace': '无工作区',
     'trash.title': '回收站',
-    'trash.hint': '删除的会话先放在这里，可随时恢复。',
+    'trash.hint': '删除的会话先放在这里，可在保留期内恢复。',
     'trash.empty': '回收站是空的。',
     'trash.predict': 'x',
     'trash.loading': '正在加载…',
@@ -913,6 +918,18 @@ equal('unknown menu text is ignored', t.menuKindFromText('Copy Session ID'), nul
     'trash.purgeCount': '永久删除 ({n})',
     'trash.workspace': '工作区：{name}',
     'trash.childrenCount': '含 {n} 个子会话',
+    'trash.daysLeft': '还剩 {n} 天',
+    'trash.expiringSoon': '即将自动删除',
+    'retention.label': '回收站保留期',
+    'retention.unit': '天',
+    'retention.save': '保存',
+    'retention.saving': '保存中…',
+    'retention.hint': '移入回收站超过 {days} 天的项目会自动彻底删除，之后不再保留。',
+    'retention.dirty': '保存后生效',
+    'retention.invalid': '请输入大于 0 的整数天数。',
+    'error.retention-invalid': '请输入大于 0 的整数天数',
+    'diagnostics.title': '兼容性诊断（已验证目标 DSH 0.3.0-rc.3）',
+    'diagnostics.hint': '以下功能或注入点未在当前 DSH 中命中，其余功能继续运行：',
     'time.justNow': '刚刚',
     'time.minutesAgo': '{n} 分钟前',
     'time.hoursAgo': '{n} 小时前',
@@ -1080,6 +1097,75 @@ equal('unknown menu text is ignored', t.menuKindFromText('Copy Session ID'), nul
   equal('relativeTimeText renders just now', test.relativeTimeText(translate, new Date().toISOString()), '刚刚')
   equal('relativeTimeText renders minutes',
     test.relativeTimeText(translate, new Date(Date.now() - 5 * 60 * 1000).toISOString()), '5 分钟前')
+
+  // R. Trash retention: default 30 days, explanations, countdown, save, validation.
+  equal('normalizeRetentionDays falls back to 30 for invalid values',
+    [test.normalizeRetentionDays(undefined), test.normalizeRetentionDays(0), test.normalizeRetentionDays(7.5), test.normalizeRetentionDays('7'), test.normalizeRetentionDays(1), test.normalizeRetentionDays(30)],
+    [30, 30, 30, 30, 1, 30])
+  const fixedNow = Date.parse('2026-12-17T00:00:00.000Z')
+  equal('retentionRemainingDays rounds up whole days left',
+    [test.retentionRemainingDays(new Date(fixedNow - 29.5 * 86400000).toISOString(), 30, fixedNow),
+      test.retentionRemainingDays(new Date(fixedNow).toISOString(), 30, fixedNow),
+      test.retentionRemainingDays(new Date(fixedNow - 31 * 86400000).toISOString(), 30, fixedNow),
+      test.retentionRemainingDays('not-a-date', 30, fixedNow)],
+    [1, 30, 0, null])
+  equal('the trash store reports the Host retention after loading', store.getSnapshot().retentionDays, 30)
+  const defaultSetting = test.RetentionSetting({ ui: ui, t: translate, days: 30, saving: false, error: '' })
+  const defaultSettingJson = JSON.stringify(defaultSetting)
+  check('the retention control shows the default 30 days and an adjacent permanent-delete explanation',
+    defaultSettingJson.includes('回收站保留期') && defaultSettingJson.includes('"value":"30"')
+      && defaultSettingJson.includes('移入回收站超过 30 天的项目会自动彻底删除，之后不再保留。'))
+  const hintNode = defaultSetting.children.find((child) => child !== null && child.props !== undefined && child.props.className === 'dsh-enh-retention-hint')
+  check('the explanation is a permanent hint below the input row, not conditional on an error',
+    hintNode !== undefined && hintNode.children.includes('移入回收站超过 30 天的项目会自动彻底删除，之后不再保留。'))
+  const recentEntry = { entryId: 'e-recent', sessionId: 's-recent', title: 'Recent', workspaceTitle: 'W', deletedAt: new Date().toISOString(), sizeBytes: 10 }
+  const row30 = test.TrashRow({ entry: recentEntry, t: translate, selected: false, disabled: false, retentionDays: 30, onToggle: function () {} })
+  check('a fresh trash row shows its remaining days', JSON.stringify(row30).includes('还剩 30 天'))
+  const rowOld = test.TrashRow({ entry: Object.assign({}, recentEntry, { deletedAt: '2020-01-01T00:00:00.000Z' }), t: translate, selected: false, disabled: false, retentionDays: 30, onToggle: function () {} })
+  check('an overdue row that is awaiting the sweep says it is about to be deleted', JSON.stringify(rowOld).includes('即将自动删除'))
+  const rowUndated = test.TrashRow({ entry: Object.assign({}, recentEntry, { deletedAt: undefined }), t: translate, selected: false, disabled: false, retentionDays: 30, onToggle: function () {} })
+  check('a row without a readable date shows no countdown', !JSON.stringify(rowUndated).includes('还剩') && !JSON.stringify(rowUndated).includes('即将自动删除'))
+
+  host.trash.inspector = { exists: true, running: false, title: 'hello', workspaceTitle: 'W', children: [] }
+  ui.beginDelete('sess-1', 'hello')
+  await sleep(20)
+  check('the move-to-trash confirmation mentions the 30-day automatic permanent deletion',
+    JSON.stringify(test.TrashDialog({ ui: ui, t: translate })).includes('超过 30 天会自动彻底删除。'))
+  ui.closeDialog()
+  host.trash.inspector = null
+
+  const beforeSaveMutations = host.calls.mutate.length
+  const saved7 = await ui.setRetentionDays(7)
+  await sleep(20)
+  check('saving a new retention sends the mutation and stores the Host value', saved7 === true
+    && JSON.stringify(host.calls.mutate[beforeSaveMutations]) === JSON.stringify({ type: 'setTrashRetentionDays', days: 7 })
+    && host.state.trashRetentionDays === 7 && store.getSnapshot().retentionDays === 7 && store.getSnapshot().retentionError === '')
+  const setting7 = JSON.stringify(test.RetentionSetting({ ui: ui, t: translate, days: store.getSnapshot().retentionDays, saving: false, error: store.getSnapshot().retentionError }))
+  check('the explanation updates immediately to the saved 7-day retention', setting7.includes('移入回收站超过 7 天的项目会自动彻底删除，之后不再保留。'))
+  const row7 = test.TrashRow({ entry: recentEntry, t: translate, selected: false, disabled: false, retentionDays: 7, onToggle: function () {} })
+  check('row countdowns follow the new retention', JSON.stringify(row7).includes('还剩 7 天'))
+  const mutationsBeforeInvalid = host.calls.mutate.length
+  check('an invalid retention is rejected without touching the Host',
+    (await ui.setRetentionDays(0)) === false && (await ui.setRetentionDays(1.5)) === false && (await ui.setRetentionDays(40000)) === false
+      && host.calls.mutate.length === mutationsBeforeInvalid && store.getSnapshot().retentionDays === 7)
+  check('the invalid state surfaces a readable error under the control', store.getSnapshot().retentionError === 'retention-invalid'
+    && JSON.stringify(test.RetentionSetting({ ui: ui, t: translate, days: 7, saving: false, error: store.getSnapshot().retentionError })).includes('请输入大于 0 的整数天数'))
+  const savedAgain = await ui.setRetentionDays(10)
+  await sleep(20)
+  check('a valid save clears the previous validation error', savedAgain === true && store.getSnapshot().retentionError === '' && store.getSnapshot().retentionDays === 10 && host.state.trashRetentionDays === 10)
+  const mutationsBeforeSame = host.calls.mutate.length
+  check('saving the already effective value does not send another mutation', (await ui.setRetentionDays(10)) === true && host.calls.mutate.length === mutationsBeforeSame)
+  const freshPanel = test.TrashPanel({ ui: ui, t: translate })
+  const retentionChild = freshPanel.children.find((child) => child !== null && child !== undefined && child.props !== undefined && typeof child.props.days === 'number' && child.props.ui === ui)
+  check('the plugins page trash panel renders the retention control with the effective days',
+    retentionChild !== undefined && retentionChild.props.days === 10 && retentionChild.props.saving === false)
+
+  ui.noteDiagnostic('slots 不可用：会话回收站 UI 未启用 / slots unavailable; trash UI is off')
+  const diagPanel = JSON.stringify(test.TrashPanel({ ui: ui, t: translate }))
+  check('the trash panel shows captured compatibility diagnostics with the verified DSH target',
+    diagPanel.includes('兼容性诊断（已验证目标 DSH 0.3.0-rc.3）') && diagPanel.includes('slots 不可用：会话回收站 UI 未启用'))
+  ui.noteDiagnostic('slots 不可用：会话回收站 UI 未启用 / slots unavailable; trash UI is off')
+  check('duplicate compatibility diagnostics are deduplicated', ui.getDiagnostics().length === 1)
 }
 
 /* ------------------------------------------------------------------ *
@@ -1201,8 +1287,15 @@ const MS_DICT = {
   'menu.select': '多选会话',
   'menu.bulkDelete': '删除所选({n})会话',
   'menu.cancelSelect': '取消多选会话',
+  'menu.selectAllInWorkspace': '全选本工作区',
+  'menu.selectArchived': '只选已归档',
   'selection.badge': '多选模式',
   'selection.selectSession': '选择「{name}」',
+  'wsStatus.group': '工作区状态',
+  'wsStatus.waitingTitle': '等待你处理：{n} 个会话（审批 {approval}、计划确认 {planReview}、回答 {question}）',
+  'wsStatus.running': '运行中：{n} 个会话',
+  'wsStatus.failedUnread': '失败未读：{n} 个会话',
+  'wsStatus.successUnread': '成功未读：{n} 个会话',
   'common.untitled': '未命名会话',
   'common.cancel': '取消',
   'common.close': '关闭',
@@ -1298,13 +1391,15 @@ const msTranslate = (key, vars) => {
   const blank = makeSessionRow('blank1', '新会话')
   const s3 = makeSessionRow('s3', 'Gamma')
   const s4 = makeSessionRow('s4', 'Delta')
+  const sArch = makeSessionRow('s-arch', 'Archived')
   holder.workspaceRows = [ws1, ws2]
-  holder.sessionRows = [s1.row, s2.row, blank.row, s3.row, s4.row]
-  const wsSessions = { w1: ['s1', 's2', 'blank1'], w2: ['s3', 's4'] }
+  holder.sessionRows = [s1.row, s2.row, blank.row, s3.row, s4.row, sArch.row]
+  const wsSessions = { w1: ['s1', 's2', 'blank1', 's-arch'], w2: ['s3', 's4'] }
   const sessionInfo = {
     s1: { blank: false, title: 'Alpha' }, s2: { blank: false, title: 'Beta' }, blank1: { blank: true, title: '' },
-    s3: { blank: false, title: 'Gamma' }, s4: { blank: false, title: 'Delta' },
+    s3: { blank: false, title: 'Gamma' }, s4: { blank: false, title: 'Delta' }, 's-arch': { blank: false, title: 'Archived' },
   }
+  const archivedIds = ['s-arch']
   const bulkCalls = []
   const store = t.createStore()
   const selection = t.createSelectionStore()
@@ -1323,6 +1418,7 @@ const msTranslate = (key, vars) => {
     beginBulkDelete: (ids, workspaceId) => { bulkCalls.push({ ids: ids.slice(), workspaceId }) },
     getWorkspaceSessionIds: (id) => (Object.prototype.hasOwnProperty.call(wsSessions, id) ? wsSessions[id].slice() : null),
     getSessionInfo: (id) => sessionInfo[id] ?? null,
+    getArchivedSessionIds: () => archivedIds.slice(),
   })
   const openMenu = async (row) => {
     holder.menu = makeWorkspaceMenu()
@@ -1340,10 +1436,11 @@ const msTranslate = (key, vars) => {
   const entryOf = (menu, kind) => entriesOf(menu).find((entry) => entry.getAttribute('data-dsh-enh-kind') === kind)
   const badgeOf = (row) => row.children.find((child) => child.className === 'dsh-enh-ws-badge') ?? null
   const checkOf = (row) => row.children.find((child) => child.className === 'dsh-enh-row-check') ?? null
-  const fireClick = (element) => {
+  const fireClick = (element, options) => {
     let stopped = false
     const event = {
       target: element,
+      shiftKey: options !== undefined && options !== null && options.shiftKey === true,
       preventDefault() {},
       stopPropagation() { stopped = true },
     }
@@ -1412,7 +1509,10 @@ const msTranslate = (key, vars) => {
   check('clicking the disabled entry changes nothing', selection.activeWorkspaceId() === 'w1' && selection.count() === 2 && bulkCalls.length === 0 && checkOf(s3.row) === null)
 
   const menu3 = await openMenu(ws1)
-  equal('active workspace menu shows bulk delete and cancel', kindsOf(menu3), ['open', 'hide', 'bulk', 'cancelSelect'])
+  equal('active workspace menu shows presets, bulk delete and cancel', kindsOf(menu3), ['open', 'hide', 'selectAll', 'selectArchived', 'bulk', 'cancelSelect'])
+  equal('select-all preset is localized', labelOf(entryOf(menu3, 'selectAll')), '全选本工作区')
+  equal('archived-only preset is localized', labelOf(entryOf(menu3, 'selectArchived')), '只选已归档')
+  check('presets are enabled for the active workspace', buttonOf(entryOf(menu3, 'selectAll')).disabled === false && buttonOf(entryOf(menu3, 'selectArchived')).disabled === false)
   equal('bulk delete carries the selected count', labelOf(entryOf(menu3, 'bulk')), '删除所选(2)会话')
   const bulkButton = buttonOf(entryOf(menu3, 'bulk'))
   check('bulk delete paints its button, icon and label with the danger role',
@@ -1421,6 +1521,34 @@ const msTranslate = (key, vars) => {
       && bulkButton.children[1].className.includes('dsh-enh-menu-danger-color'))
   equal('cancel entry is localized', labelOf(entryOf(menu3, 'cancelSelect')), '取消多选会话')
   check('bulk delete is enabled with two selected', buttonOf(entryOf(menu3, 'bulk')).disabled === false)
+
+  buttonOf(entryOf(menu3, 'selectArchived')).click()
+  await sleep(10)
+  equal('archived-only selects exactly the archived sessions of this workspace', selection.selectedIds(), ['s-arch'])
+  check('visible checkboxes follow the archived-only preset', checkOf(sArch.row).checked === true && checkOf(s1.row).checked === false && checkOf(s2.row).checked === false)
+  equal('the open menu count updates after the preset', labelOf(entryOf(menu3, 'bulk')), '删除所选(1)会话')
+  buttonOf(entryOf(menu3, 'selectAll')).click()
+  await sleep(10)
+  equal('select all in this workspace selects every eligible main session, archived included, and skips blank', selection.selectedIds(), ['s1', 's2', 's-arch'])
+  check('all eligible visible rows are checked after select all', checkOf(s1.row).checked === true && checkOf(s2.row).checked === true && checkOf(sArch.row).checked === true && checkOf(blank.row) === null)
+  equal('the open menu count follows select all', labelOf(entryOf(menu3, 'bulk')), '删除所选(3)会话')
+  buttonOf(entryOf(menu3, 'selectArchived')).click()
+  await sleep(10)
+  equal('archived-only replaces a previous selection', selection.selectedIds(), ['s-arch'])
+  fireClick(checkOf(sArch.row))
+  await sleep(10)
+  equal('plain clicking the archived checkbox clears the selection', selection.selectedIds(), [])
+  fireClick(checkOf(s1.row))
+  await sleep(10)
+  fireClick(checkOf(s2.row), { shiftKey: true })
+  await sleep(10)
+  equal('Shift-click selects the range from the anchor to the clicked row', selection.selectedIds(), ['s1', 's2'])
+  fireClick(checkOf(sArch.row), { shiftKey: true })
+  await sleep(10)
+  equal('a second Shift-click extends the range from the same anchor and skips out-of-scope rows', selection.selectedIds(), ['s1', 's2', 's-arch'])
+  fireClick(checkOf(sArch.row))
+  await sleep(10)
+  equal('plain click on one member deselects only that row', selection.selectedIds().slice().sort(), ['s1', 's2'])
   fireClick(checkOf(s1.row))
   await sleep(10)
   const menu4 = await openMenu(ws1)
@@ -1439,6 +1567,12 @@ const msTranslate = (key, vars) => {
   buttonOf(entryOf(menu6, 'select')).click()
   await sleep(10)
   check('w2 enters multi-select with only its own rows', selection.activeWorkspaceId() === 'w2' && checkOf(s3.row) !== null && checkOf(s4.row) !== null && checkOf(s1.row) === null && badgeOf(ws2) !== null && badgeOf(ws1) === null)
+  const menuW2 = await openMenu(ws2)
+  equal('the active w2 menu shows presets too', kindsOf(menuW2), ['open', 'hide', 'selectAll', 'selectArchived', 'bulk', 'cancelSelect'])
+  check('w2 archived-only is disabled when w2 has no archived sessions', buttonOf(entryOf(menuW2, 'selectArchived')).disabled === true && buttonOf(entryOf(menuW2, 'selectAll')).disabled === false)
+  buttonOf(entryOf(menuW2, 'selectArchived')).click()
+  await sleep(10)
+  check('clicking the disabled archived preset changes nothing', selection.selectedIds().length === 0)
   fireClick(checkOf(s3.row))
   fireClick(checkOf(s4.row))
   await sleep(10)
@@ -1813,7 +1947,7 @@ const msTranslate = (key, vars) => {
 }
 
 /* ------------------------------------------------------------------ *
- * 13. Workspace green done dot: official-style aggregate only          *
+ * 13. Workspace status badges: running / waiting / failed / unread     *
  * ------------------------------------------------------------------ */
 {
   const holder = { workspaceRows: [], sessionRows: [] }
@@ -1846,15 +1980,18 @@ const msTranslate = (key, vars) => {
     title.className = 'JoiKIa_title'
     title.textContent = id.toUpperCase()
     box.appendChild(title)
+    const actions = makeRichElement('span')
+    actions.className = 'JoiKIa_rowActions'
     row.appendChild(folder)
     row.appendChild(chevron)
     row.appendChild(box)
+    row.appendChild(actions)
     row.querySelector = (selector) => {
       if (selector === '[class*="title"]') return title
       if (selector === '[class*="projectText"]') return box
       return null
     }
-    return { row, box, title }
+    return { row, box, title, actions }
   }
   const makeSessionRow = (id, titleText) => {
     const row = makeRichElement('div')
@@ -1921,126 +2058,191 @@ const msTranslate = (key, vars) => {
       return () => { statusListener = null }
     },
   })
-  const dots = (row) => row.children.filter((child) => child.className === 'dsh-enh-ws-done-dot')
+  const clusterOf = (row) => row.children.find((child) => child.className === 'dsh-enh-ws-status') ?? null
+  const badgesOf = (row) => {
+    const cluster = clusterOf(row)
+    return cluster === null ? [] : cluster.children.filter((child) => typeof child.className === 'string' && child.className.includes('dsh-enh-ws-status-badge'))
+  }
+  const badgeOf = (row, state) => badgesOf(row).find((badge) => badge.getAttribute('data-state') === state) ?? null
+  const countOf = (badge) => (badge === null ? null : badge.children[1].textContent)
+  const glyphOf = (row, state) => {
+    const badge = badgeOf(row, state)
+    return badge === null ? null : badge.children[0].getAttribute('data-glyph')
+  }
+  const titleOf = (badge) => (badge === null ? null : badge.getAttribute('title'))
+  const statesOf = (row) => badgesOf(row).map((badge) => badge.getAttribute('data-state'))
+  const placedAfterBox = (item) => {
+    const cluster = clusterOf(item.row)
+    if (cluster === null) return false
+    return item.row.children.indexOf(cluster) === item.row.children.indexOf(item.box) + 1
+      && item.row.children.indexOf(cluster) === item.row.children.indexOf(item.actions) - 1
+  }
+  const checkOf = (row) => row.children.find((child) => child.className === 'dsh-enh-row-check') ?? null
   const anyUnreadClass = (row) => row.children.some((child) => typeof child.className === 'string' && child.className.includes('unread-dot'))
-  const indexBefore = (row, dot, reference) => row.children.indexOf(dot) === row.children.indexOf(reference) - 1
+  const noSessionDots = () => allSessions.every((item) => badgesOf(item.row).length === 0 && !anyUnreadClass(item.row))
   const setStatus = async (id, status) => {
     if (status === null) statuses.delete(id)
     else statuses.set(id, status)
     if (statusListener !== null) statusListener()
     await sleep(10)
   }
-  const noSessionDots = () => allSessions.every((item) => dots(item.row).length === 0 && !anyUnreadClass(item.row))
   const idleUnread = { completionUnread: true, running: false, completionFailed: false, pendingInteraction: undefined }
   await sleep(10)
-  check('no status means no workspace done dot and no injected session marker', dots(w1.row).length === 0 && noSessionDots())
+  check('no status means no workspace cluster and no injected session marker',
+    [w1, w2, w3].every((item) => badgesOf(item.row).length === 0 && clusterOf(item.row) === null) && noSessionDots())
 
   await setStatus('s1', idleUnread)
   check('a green done session never receives an injected session-row dot', noSessionDots())
-  check('the owning workspace gets exactly one official-style done dot immediately before projectText',
-    dots(w1.row).length === 1 && dots(w1.row)[0].getAttribute('data-state') === 'done'
-      && dots(w1.row)[0].getAttribute('data-dsh-enh-ws-done') !== null
-      && dots(w1.row)[0].getAttribute('aria-hidden') === 'true' && indexBefore(w1.row, dots(w1.row)[0], w1.box))
-  check('other workspaces show no dot', dots(w2.row).length === 0 && dots(w3.row).length === 0)
+  check('the owning workspace gets one done badge with its count',
+    statesOf(w1.row).join(',') === 'done' && countOf(badgeOf(w1.row, 'done')) === '1')
+  check('each badge starts with an inline SVG icon carrying its state and glyph name',
+    badgeOf(w1.row, 'done').children[0].className === 'dsh-enh-ws-status-icon'
+      && badgeOf(w1.row, 'done').children[0].getAttribute('data-state') === 'done'
+      && glyphOf(w1.row, 'done') === 'check'
+      && String(badgeOf(w1.row, 'done').children[0].innerHTML).includes('<svg')
+      && badgeOf(w1.row, 'done').children[0].getAttribute('aria-hidden') === 'true')
+  check('the cluster is an accessible group with a descriptive badge title',
+    clusterOf(w1.row).getAttribute('role') === 'group' && clusterOf(w1.row).getAttribute('aria-label') === '工作区状态'
+      && badgeOf(w1.row, 'done').getAttribute('role') === 'img'
+      && titleOf(badgeOf(w1.row, 'done')) === '成功未读：1 个会话'
+      && badgeOf(w1.row, 'done').getAttribute('aria-label') === '成功未读：1 个会话')
+  check('the status cluster sits right after the title box and before the hover row actions', placedAfterBox(w1))
+  check('other workspaces show no cluster', badgesOf(w2.row).length === 0 && badgesOf(w3.row).length === 0)
 
-  // React collapses the workspace: session rows leave the DOM. A workspace
-  // model update alone must still update the aggregated workspace dot.
+  // React collapses the workspace: session rows leave the DOM. The workspace
+  // model and status table alone must still drive the aggregate.
   const savedSessionRows = holder.sessionRows
   holder.sessionRows = []
   archivedIds.push('s1')
   workspaceListener()
   await sleep(10)
-  check('archiving the unread session clears the workspace dot while its rows are collapsed',
-    dots(w1.row).length === 0 && dots(w2.row).length === 0)
+  check('archiving the unread session clears its workspace badge while rows are collapsed',
+    statesOf(w1.row).length === 0)
   archivedIds.pop()
   workspaceListener()
   await sleep(10)
-  check('unarchiving restores the workspace dot without any session DOM rows', dots(w1.row).length === 1)
+  check('unarchiving restores the done badge without any session DOM rows', statesOf(w1.row).join(',') === 'done' && holder.sessionRows.length === 0)
   wsSessions.w1 = ['s2', 's-arch', 'blank1']
   workspaceListener()
   await sleep(10)
-  check('a workspace-model sessionIds change updates the workspace dot without a status or DOM change', dots(w1.row).length === 0)
+  check('a workspace-model sessionIds change updates the badge without a status or DOM change', statesOf(w1.row).length === 0)
   wsSessions.w1 = ['s1', 's2', 's-arch', 'blank1']
   workspaceListener()
   await sleep(10)
-  check('restoring the sessionIds restores the workspace dot while still collapsed', dots(w1.row).length === 1)
+  check('restoring the sessionIds restores the badge while still collapsed', statesOf(w1.row).join(',') === 'done')
   holder.sessionRows = savedSessionRows
   observerCallback()
   await sleep(10)
-  check('expanding the workspace keeps the workspace dot and still injects no session dot', dots(w1.row).length === 1 && noSessionDots())
+  check('expanding the workspace keeps the workspace badge and still injects no session dot',
+    statesOf(w1.row).join(',') === 'done' && noSessionDots())
 
   await setStatus('s1', { completionUnread: true, running: true })
-  check('a running unread session does not light the workspace', dots(w1.row).length === 0)
+  check('a running unread session counts as both running and success-unread',
+    statesOf(w1.row).join(',') === 'ongoing,done' && countOf(badgeOf(w1.row, 'ongoing')) === '1'
+      && countOf(badgeOf(w1.row, 'done')) === '1' && titleOf(badgeOf(w1.row, 'ongoing')) === '运行中：1 个会话'
+      && glyphOf(w1.row, 'ongoing') === 'spinner'
+      && badgeOf(w1.row, 'ongoing').children[0].getAttribute('data-state') === 'ongoing')
   await setStatus('s2', idleUnread)
-  check('another idle green-done session lights the workspace while s1 runs', dots(w1.row).length === 1 && noSessionDots())
+  check('badges aggregate counts per status across sessions of the workspace',
+    statesOf(w1.row).join(',') === 'ongoing,done' && countOf(badgeOf(w1.row, 'done')) === '2'
+      && titleOf(badgeOf(w1.row, 'done')) === '成功未读：2 个会话')
   await setStatus('s2', { completionUnread: false, running: false })
-  check('reading s2 clears the workspace dot when nothing else is green and done', dots(w1.row).length === 0)
+  check('reading one session lowers only the success-unread count',
+    statesOf(w1.row).join(',') === 'ongoing,done' && countOf(badgeOf(w1.row, 'done')) === '1')
   await setStatus('s1', idleUnread)
-  check('s1 lights the workspace again once it is idle and still green-done unread', dots(w1.row).length === 1 && noSessionDots())
+  check('finishing a run drops the running badge while keeping unread counts',
+    statesOf(w1.row).join(',') === 'done' && countOf(badgeOf(w1.row, 'done')) === '1')
+  await setStatus('s2', idleUnread)
+  check('two idle successful unread sessions show a done count of 2',
+    statesOf(w1.row).join(',') === 'done' && countOf(badgeOf(w1.row, 'done')) === '2')
   await setStatus('s1', { completionUnread: true, running: false, completionFailed: true })
-  check('a failed unread session (native red dot) does not light the green workspace dot', dots(w1.row).length === 0)
+  check('a failed unread session shows an error badge next to the remaining success-unread badge',
+    statesOf(w1.row).join(',') === 'error,done' && countOf(badgeOf(w1.row, 'error')) === '1'
+      && countOf(badgeOf(w1.row, 'done')) === '1' && titleOf(badgeOf(w1.row, 'error')) === '失败未读：1 个会话'
+      && glyphOf(w1.row, 'error') === 'cross')
+  await setStatus('s1', { completionUnread: true, running: true, completionFailed: true })
+  check('failed-unread sorts ahead of running while keeping distinct glyphs',
+    statesOf(w1.row).join(',') === 'error,ongoing,done' && glyphOf(w1.row, 'error') === 'cross'
+      && glyphOf(w1.row, 'ongoing') === 'spinner' && countOf(badgeOf(w1.row, 'error')) === '1')
   await setStatus('s1', { completionUnread: false, running: false, completionFailed: false })
-  check('marking a failed session read leaves the workspace without a green dot', dots(w1.row).length === 0)
-  await setStatus('s1', { completionUnread: true, running: undefined, completionFailed: false, pendingInteraction: undefined })
-  check('an explicit unread mark on an idle successful session lights the green workspace dot', dots(w1.row).length === 1)
-  await setStatus('s1', { completionUnread: true, running: false, completionFailed: false, pendingInteraction: 'question' })
-  check('an unread session waiting for user interaction does not light the green workspace dot', dots(w1.row).length === 0)
-  await setStatus('s1', idleUnread)
-  check('resolving the pending interaction reveals the green workspace dot again', dots(w1.row).length === 1)
-  await setStatus('s1', { completionUnread: false, running: false })
+  check('reading the failed session clears its error badge', statesOf(w1.row).join(',') === 'done' && countOf(badgeOf(w1.row, 'done')) === '1')
+  await setStatus('s2', { completionUnread: false, running: false })
+  check('when the last unread session is read the workspace cluster disappears', clusterOf(w1.row) === null && noSessionDots())
 
-  await setStatus('s-arch', idleUnread)
-  check('archived unread sessions do not light the workspace', dots(w1.row).length === 0)
+  await setStatus('s1', { completionUnread: true, running: undefined, completionFailed: false, pendingInteraction: undefined })
+  check('an explicit unread mark on an idle successful session shows success-unread', statesOf(w1.row).join(',') === 'done')
+
+  await setStatus('s1', { completionUnread: false, running: false, pendingInteraction: { kind: 'approval' } })
+  await setStatus('s2', { pendingInteraction: { kind: 'question' } })
+  check('approval and question both count as waiting with a per-kind title',
+    statesOf(w1.row).join(',') === 'warning' && countOf(badgeOf(w1.row, 'warning')) === '2'
+      && titleOf(badgeOf(w1.row, 'warning')) === '等待你处理：2 个会话（审批 1、计划确认 0、回答 1）'
+      && glyphOf(w1.row, 'warning') === 'exclamation'
+      && badgeOf(w1.row, 'warning').children[0].getAttribute('data-state') === 'warning')
+  await setStatus('s2', { pendingInteraction: { kind: 'plan-review' } })
+  check('plan review is reported separately in the waiting title',
+    countOf(badgeOf(w1.row, 'warning')) === '2' && titleOf(badgeOf(w1.row, 'warning')) === '等待你处理：2 个会话（审批 1、计划确认 1、回答 0）')
+  await setStatus('s2', { pendingInteraction: { kind: 'not-a-visible-kind' } })
+  check('an unknown pending kind is not shown as waiting',
+    countOf(badgeOf(w1.row, 'warning')) === '1' && titleOf(badgeOf(w1.row, 'warning')) === '等待你处理：1 个会话（审批 1、计划确认 0、回答 0）')
+  await setStatus('s2', { pendingInteraction: { kind: 'question' }, completionUnread: true, running: true })
+  check('waiting, running and unread coexist on one workspace with independent counts',
+    statesOf(w1.row).join(',') === 'warning,ongoing,done' && countOf(badgeOf(w1.row, 'warning')) === '2'
+      && countOf(badgeOf(w1.row, 'ongoing')) === '1' && countOf(badgeOf(w1.row, 'done')) === '1'
+      && titleOf(badgeOf(w1.row, 'warning')) === '等待你处理：2 个会话（审批 1、计划确认 0、回答 1）')
+  await setStatus('s2', { pendingInteraction: null })
+  await setStatus('s1', idleUnread)
+  check('resolving pending interactions leaves the unread badges', statesOf(w1.row).join(',') === 'done' && countOf(badgeOf(w1.row, 'done')) === '1')
+
+  await setStatus('s1', { completionUnread: false, running: false })
+  await setStatus('s-arch', { running: true, completionUnread: true, pendingInteraction: { kind: 'approval' } })
+  check('archived sessions contribute no badges even while running or pending', badgesOf(w1.row).length === 0)
   await setStatus('s3', idleUnread)
   await setStatus('s4', idleUnread)
-  check('subagent and side sessions do not light their workspaces', dots(w2.row).length === 0 && dots(w3.row).length === 0)
+  check('subagent and side sessions contribute no badges to their workspaces', badgesOf(w2.row).length === 0 && badgesOf(w3.row).length === 0)
   await setStatus('blank1', idleUnread)
-  check('a blank session does not light the workspace', dots(w1.row).length === 0)
+  check('a blank session contributes no badge', badgesOf(w1.row).length === 0)
   await setStatus('s2', idleUnread)
-  check('one green-done main session lights the workspace even with archived/blank/subagent rows present',
-    dots(w1.row).length === 1 && dots(w2.row).length === 0 && dots(w3.row).length === 0 && noSessionDots())
-  await setStatus('s2', { completionUnread: false, running: false })
-  check('when the last eligible green-done session is read the workspace dot disappears', dots(w1.row).length === 0 && noSessionDots())
+  check('one main unread session shows one done badge even with archived/blank/subagent rows present',
+    statesOf(w1.row).join(',') === 'done' && badgesOf(w2.row).length === 0 && badgesOf(w3.row).length === 0 && noSessionDots())
 
-  await setStatus('s1', idleUnread)
-  const oldWorkspaceDot = dots(w1.row)[0]
-  oldWorkspaceDot.remove()
+  const oldCluster = clusterOf(w1.row)
+  oldCluster.remove()
   observerCallback()
   await sleep(10)
-  const newWorkspaceDot = dots(w1.row)[0]
-  check('a repainted workspace row regains exactly one correctly placed green dot',
-    newWorkspaceDot !== undefined && newWorkspaceDot !== oldWorkspaceDot && dots(w1.row).length === 1
-      && indexBefore(w1.row, newWorkspaceDot, w1.box) && noSessionDots())
-
-  // React can also move an already-attached dot without removing it from the
-  // row. The next scan must put it back directly before projectText.
-  const attachedDot = dots(w1.row)[0]
-  w1.row.children.splice(w1.row.children.indexOf(attachedDot), 1)
-  w1.row.children.push(attachedDot)
-  check('the test setup leaves the workspace dot attached but after projectText',
-    attachedDot.nextElementSibling === null && !indexBefore(w1.row, attachedDot, w1.box))
+  const newCluster = clusterOf(w1.row)
+  check('a repainted workspace row regains exactly one correctly placed status cluster',
+    newCluster !== undefined && newCluster !== null && newCluster !== oldCluster && badgesOf(w1.row).length === 1 && placedAfterBox(w1) && noSessionDots())
+  const stableBadge = badgeOf(w1.row, 'done')
   observerCallback()
   await sleep(10)
-  check('an attached but misplaced workspace dot is moved back before projectText',
-    dots(w1.row).length === 1 && dots(w1.row)[0] === attachedDot && indexBefore(w1.row, attachedDot, w1.box))
+  check('a stable scan reuses the same badge nodes', badgeOf(w1.row, 'done') === stableBadge)
+  const attached = clusterOf(w1.row)
+  w1.row.children.splice(w1.row.children.indexOf(attached), 1)
+  w1.row.children.push(attached)
+  check('the test setup leaves the status cluster attached but misplaced', placedAfterBox(w1) === false)
+  observerCallback()
+  await sleep(10)
+  check('an attached but misplaced cluster is moved back after the title box before the actions',
+    clusterOf(w1.row) === attached && placedAfterBox(w1))
 
   selection.enter('w1')
   await sleep(10)
-  check('multi-select checkboxes coexist with the workspace green dot and stay first in the row',
-    s1.row.children[0].className === 'dsh-enh-row-check' && dots(w1.row).length === 1 && noSessionDots())
-  selection.toggle('s1')
+  check('multi-select checkboxes coexist with workspace status badges and stay first in session rows',
+    checkOf(s2.row) !== null && s2.row.children[0] === checkOf(s2.row) && badgesOf(w1.row).length === 1 && noSessionDots())
+  selection.toggle('s2')
   await sleep(10)
-  check('selecting a session does not remove or duplicate the workspace dot or add a session dot',
-    dots(w1.row).length === 1 && noSessionDots() && indexBefore(w1.row, dots(w1.row)[0], w1.box))
+  check('selecting a session keeps the workspace cluster intact',
+    statesOf(w1.row).join(',') === 'done' && placedAfterBox(w1) && checkOf(s2.row).checked === true)
   selection.exit()
   await sleep(10)
-  check('leaving multi-select keeps the workspace dot and removes the checkbox without adding a session dot',
-    dots(w1.row).length === 1 && s1.row.children[0] !== dots(w1.row)[0] && noSessionDots())
+  check('leaving multi-select keeps the cluster and removes the checkbox',
+    placedAfterBox(w1) && checkOf(s2.row) === null && noSessionDots())
 
   dispose()
-  check('disposing removes all workspace dots and unsubscribes from the reading and workspace tables',
+  check('disposing removes every workspace status cluster and unsubscribes from the reading and workspace tables',
     statusListener === null && workspaceListener === null && noSessionDots()
-      && [w1, w2, w3].every((item) => dots(item.row).length === 0))
+      && [w1, w2, w3].every((item) => badgesOf(item.row).length === 0 && clusterOf(item.row) === null))
 }
 
 /* ------------------------------------------------------------------ *

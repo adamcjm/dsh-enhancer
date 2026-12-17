@@ -10,16 +10,17 @@ everyday operations the shipped workspace menus are missing. It is deliberately 
 after the *area* rather than one feature, so new menu enhancements can be added without
 renaming the package again.
 
-Today it ships six things:
+Today it ships these workspace and sidebar enhancements:
 
 | Where | Entry | What it does |
 | --- | --- | --- |
 | Workspace row → "…" menu | **Open folder** | Opens the workspace's directory in Finder, Explorer or your file manager |
 | Workspace row → "…" menu | **Hide workspace** / **Unhide workspace** | Hides the workspace and every session it owns from the sidebar |
 | Sidebar → View options | **Show hidden workspaces (N)** | Reveals hidden workspaces again so they can be restored |
-| Session row → "…" menu | **Move to Trash** | Moves the session's files to `$DSH_HOME/trash`, restorable from Settings → Plugins → Trash |
-| Workspace row → "…" menu | **Select sessions** | Workspace-scoped multi-select with a leading checkbox on its visible session rows; re-open the menu to **Delete selected sessions (n)** or **Cancel selection** |
-| Workspace title | **Green done dot** | Uses DSH's own green completed-unread dot style when the workspace contains an eligible completed-unread main session; no session-row marker is added |
+| Session row → "…" menu | **Move to Trash** | Moves the session's files to `$DSH_HOME/trash`; restore it before the retention expires |
+| Workspace row → "…" menu | **Select sessions** | Workspace-scoped multi-select. While selecting: **Select all in this workspace**, **Select archived only**, **Delete selected sessions (n)** and **Cancel selection**. Shift-click a checkbox selects a range from the last clicked row |
+| Workspace title | **Status badges** | Counted icon badges after the title: blue rotating spinner = running, amber circled `!` = waiting for you (approval / plan review / question), red circled `✕` = failed-unread, green circled `✓` = successful-unread. Aggregated from `workspace.sessionIds`, so collapsed workspaces show them too; only running animates; no session-row marker is added |
+| Settings → Plugins → Trash (also in the floating Trash panel) | **Trash retention** | Whole days, 30 by default. Entries older than the retention are permanently deleted automatically; the control carries a permanent explanation underneath and every trash row shows how many days are left |
 
 Almost display-only by design:
 
@@ -29,7 +30,11 @@ Almost display-only by design:
 - moving a session to the trash never deletes it: the files are renamed into
   `$DSH_HOME/trash/sessions/` and can be restored;
 - the only durable non-trash state is one small Host file
-  (`$DSH_HOME/storages/dsh-enhancer.json`).
+  (`$DSH_HOME/storages/dsh-enhancer.json`), which also stores `trashRetentionDays`
+  (default 30);
+- the trash has no entry-count or size cap. Entries leave it only by a manual
+  restore/permanent delete or by reaching the retention (counted from
+  `deletedAt`, in whole days), after which their files are permanently removed.
 
 ## Install
 
@@ -163,7 +168,48 @@ workspace pruning merges disk state under lock, so concurrent restore/purge and 
 Hosts cannot lose a tombstone or hide a restored session. Details and acceptance criteria live
 in [docs/ghost-sessions.md](docs/ghost-sessions.md).
 
+### Trash retention
+
+Settings → Plugins → Trash (or the floating Trash panel) has a **Trash retention**
+setting in whole days, 30 by default. A permanent explanation sits directly
+under the control and always shows the currently effective value, e.g. *Items kept
+in the trash for more than 30 days are permanently deleted automatically and cannot
+be recovered.*
+
+- Entries count from the manifest's `deletedAt`. Purging a parent group expires its
+  child entries with it. An entry without a readable date is left alone.
+- Sweeps run when the Host starts, every minute on an unref'd timer, whenever
+  `GET /trash` lists the trash, and immediately when a save shortens the retention
+  (the mutation answers only after that sweep). A busy trash lock simply postpones
+  the sweep.
+- Every automatic purge goes through the same trash lock and durable tombstone
+  path as a manual permanent delete, so an opened session never resurfaces as an
+  "Ungrouped" ghost.
+- The effective value is synchronized across Desktop/web through the state SSE
+  stream. Alternatively, the retention mutation is `{ type: 'setTrashRetentionDays', days }`.
+- The setting is saved explicitly with **Save**; the explanation reflects the saved
+  value, the input never changes the retention until saved, and shortening the
+  retention may purge already-overdue entries right away.
+- Trash rows show `还剩 N 天` and overdue rows awaiting a sweep show `即将自动删除`.
+  The move-to-trash confirmation also states the automatic permanent deletion.
+- If an optional slot or service is unavailable, the Trash panel lists a
+  **Compatibility diagnostics** block at the bottom naming the missed slot or
+  injection point (for example `slots unavailable; trash UI is off`), and the
+  other features keep running. The block names the verified DSH target
+  (0.3.0-rc.3).
+
 ### Select and delete several sessions
+
+Selection is strictly workspace-scoped: while one workspace is selecting, every
+other workspace keeps its **Select sessions** entry visible but disabled, and
+only the active workspace's visible session rows receive checkboxes.
+
+Once a workspace is selecting, its "…" menu also offers **Select all in this
+workspace**, **Select archived only** (archived sessions that are currently
+visible, blank rows excluded; the archived preset can select archived sessions
+even when their rows are hidden) and **Delete selected sessions (n)**. Shift-click a
+checkbox selects a contiguous range from the last plain-clicked row in sidebar
+order; clicking the anchor again without Shift just toggles that row.
 
 1. Open the workspace row's "…" menu and choose **Select sessions**. The workspace title row
    shows a **Selecting** badge, and only that workspace's visible, non-blank session rows gain
@@ -198,45 +244,42 @@ batch delete only targets sessions of the workspace whose menu opened the dialog
 is not persisted to the Host, and no existing single-session delete or trash behavior
 changes.
 
-### Workspace completed-unread green dot
+### Workspace status badges
 
-DSH already marks a completed-but-unread session row with its native green **done** dot
-(and uses red for a failed unread completion). This plugin adds **no session-row dots**.
-It only adds the missing workspace-level indicator, drawn as an exact DOM twin of DSH's
-own green `StateDot` because the shipped workspace title has no status slot.
+Every workspace title shows compact counted badges, right after the title box and
+before the hover actions, aggregating the workspace's eligible main sessions
+(main, non-archived, non-blank; subagent/side sessions never contribute). Each
+state has its own inline-SVG glyph and soft tinted pill — shape and motion carry
+the meaning, colour only reinforces it:
 
-- The workspace dot sits immediately before the workspace title's `projectText` box. It
-  uses the official shape and colour: a 10px flex-none inline box whose `::after` is
-  inset by 20% and paints a 6px `currentColor` core using
-  `--dsw-alias-state-success-primary`; there is no halo or custom blue colour.
-- It appears while any main, non-archived, non-blank session owned by that workspace is in
-  the state that makes DSH paint its own green session dot: `completionUnread=true`,
-  `completionFailed` not true, not running, and no pending interaction. Failed unread
-  sessions keep only their native red dot and do not light a green workspace dot. An
-  explicit **Mark as unread** on an idle successful session does light the green dot.
-- Reading the session in the visible, focused main view or choosing **Mark as read**
-  clears `completionUnread` in DSH's reading table. When no eligible session is left in
-  the workspace, its green dot disappears. The state comes from
-  `ctx.uiSession.sessionStatus`; nothing is stored or invented by this plugin.
-- `subagent` and `side` sessions, blank "New session" rows, and archived sessions never
-  contribute to the workspace dot. A collapsed workspace still shows the dot because the
-  marker is aggregated from `workspace.sessionIds`, not from visible DOM rows; changes to
-  the workspace model or reading table redistribute it immediately.
-- The workspace dot is an ephemeral indicator. DSH keeps reading records in Host memory,
-  so a Host restart or plugin reload resets historical sessions to read and clears the
-  dot. This is the same lifetime as DSH's native unread reminders.
-- The dot is `pointer-events: none`, coexists with the multi-select checkbox (which stays
-  first in the session row) and the **Selecting** workspace badge, and is restored after
-  React repaints. Reading status is wired in an optional
-  `ctx.inject(['uiSession', 'uiSession.sessionStatus'], …)` child scope: a composition
-  without `ui-session-status` still loads every other feature and simply shows no dot.
-  The design and acceptance criteria are recorded in
-  [`docs/unread-dots.md`](docs/unread-dots.md).
+| Badge (icon + count) | Meaning | Source of truth |
+| --- | --- | --- |
+| amber circled **!** (static) | **waiting for you**: approval, plan review or question | `status.pendingInteraction.kind` in `{approval, plan-review, question}` |
+| red circled **✕** (static) | **failed, unread** | `completionUnread === true` with `completionFailed === true` |
+| blue **spinner** ring (rotating, 1.2s linear) | **running** | `status.running === true` |
+| green circled **✓** (static) | **successful, unread** | `completionUnread === true` without `completionFailed` |
+
+Badges are ordered by how urgently you are needed: **waiting → failed-unread →
+running → successful-unread**. A workspace can show several badges at once (for
+example one running session and two unread ones; a waiting session that is unread
+counts in both). Badges come from `workspace.sessionIds` plus
+`uiSession.sessionStatus`, not from visible session rows, so a collapsed workspace
+still shows every count. Hover/assistive technology gets a title such as
+`运行中：1 个会话` or the waiting breakdown
+`等待你处理：2 个会话（审批 1、计划确认 0、回答 1）`. The session rows themselves
+remain completely owned by DSH; this plugin adds no session-row markers. Only
+the running spinner animates; the other three stay still, and
+`prefers-reduced-motion: reduce` stops the spinner (the static ring remains).
+
+The badges are ephemeral like DSH's own reading table: a Host restart or plugin
+reload resets unread history. Reading a session in the visible, focused main view
+(or marking it read) clears its unread contribution immediately. When nothing is
+running, waiting or unread, the cluster disappears.
 
 ## Themes
 
 Every color in the injected UI is a DSH semantic `--dsw-*` token from
-`@deepseek-ai/dsh-client-ui-theme@0.3.0-rc.2`. There are no fixed light or dark colors, no
+`@deepseek-ai/dsh-client-ui-theme@0.3.0-rc.3`. There are no fixed light or dark colors, no
 dark-only fallbacks and no private theme detection: DSH resolves light, dark and system
 selection into the CSS variables on `body` / `body[data-ds-dark-theme]`, so changing the
 theme at runtime updates the plugin's controls without reloading the page or re-registering
@@ -250,9 +293,9 @@ primary buttons and the count badge use `--dsw-alias-button-primary-fill` with
 `--dsw-alias-label-primary-foreground`.
 
 `node test/theme.mjs` (part of `npm test`) captures the stylesheet that `apply()` really
-injects, checks every referenced token against the DSH 0.3.0-rc.2 theme sheets vendored in
-`test/fixtures/dsh-0.3.0-rc.2/theme/`, and computes WCAG contrast for the key surfaces in both
-palettes. When a readable local 0.3.0-rc.2 installation is present it also verifies the fixture
+injects, checks every referenced token against the DSH 0.3.0-rc.3 theme sheets vendored in
+`test/fixtures/dsh-0.3.0-rc.3/theme/`, and computes WCAG contrast for the key surfaces in both
+palettes. When a readable local 0.3.0-rc.3 installation is present it also verifies the fixture
 hashes against the installed theme sheets. This is a computed token/contrast check, not a
 screenshot-based visual regression suite.
 
@@ -264,14 +307,15 @@ screenshot-based visual regression suite.
   belonging to a hidden workspace are unioned into a *view-only* archived set so the shipped
   grouping cannot trail them into "Ungrouped" — nothing is written to the archive.
 - **Menu entries** are DOM additions. The shipped Workspace row menu and View options menu
-  are hardcoded arrays with no slot in DSH 0.3.0-rc.2, so the plugin appends entries that
+  are hardcoded arrays with no slot in DSH 0.3.0-rc.3, so the plugin appends entries that
   clone the shipped item's own classes. A `MutationObserver` finds the menu portal after it
   opens. In multi-select mode the same bridge inserts a leading checkbox into the active
   workspace's non-blank session rows and a **Selecting** badge into its title row,
-  re-attaching them after React repaints. The workspace done-dot bridge inserts a
-  `dsh-enh-ws-done-dot` span before `projectText` boxes from the subscribed
-  `uiSession.sessionStatus` table, and follows workspace snapshot changes so the aggregate
-  stays current while a workspace is collapsed. It never touches session-row status dots.
+  re-attaching them after React repaints. The workspace status bridge computes per-workspace
+  counts from `workspace.sessionIds` plus the subscribed `uiSession.sessionStatus` table,
+  and inserts a compact `dsh-enh-ws-status` cluster directly after `projectText` boxes
+  (before the hover row actions). It follows workspace snapshot changes so the aggregate
+  stays current while a workspace is collapsed, and never touches session-row status dots.
   The session menu entry, trash tab, sidebar footer action and overlays are **real
   slots** (`sidebar.workspaces.session.menu.item`, `plugins.tab`, `sidebar.footer.action`,
   `shell.overlay`), not DOM injections. `plugins.tab` replaces the `settings.plugins.tab` slot
@@ -307,11 +351,12 @@ Migration details:
 
 ## Compatibility
 
-- DSH `0.3.0-rc.2` is the declared and verified target:
-  `"engines": { "dsh": "^0.3.0-rc.2" }`. Per SemVer/semver 7.x that range accepts
-  `0.3.0-rc.2`, later `0.3.0` prereleases, `0.3.0` and later `0.3.x` releases; it excludes
-  `0.3.0-rc.1`, `0.2.x` and `0.4.0`.
-- Compatibility work for 0.3.0-rc.2: Host services `workspaceRegistry`, `sessionPersistence`,
+- DSH `0.3.0-rc.3` is the declared and verified target:
+  `"engines": { "dsh": "^0.3.0-rc.3" }`. Per SemVer/semver 7.x that range accepts
+  `0.3.0-rc.3`, later `0.3.0` prereleases, `0.3.0` and later `0.3.x` releases; it excludes
+  `0.3.0-rc.2`, `0.2.x` and `0.4.0`.
+- Compatibility work for 0.3.0-rc.3 (the three theme sheets are byte-identical to
+  rc.2; the fixture now records rc.3): Host services `workspaceRegistry`, `sessionPersistence`,
   `sessionController`, `agents` and `webServer`; client model `workspaces.list` (including its
   `phase: 'ready'` baseline), `sessions.list` plus `sessions.refresh()`, locale service, slots
   API and the `plugins.tab` / `sidebar.footer.action` / `shell.overlay` /

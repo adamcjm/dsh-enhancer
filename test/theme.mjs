@@ -26,9 +26,9 @@ import { spawnSync } from 'node:child_process'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const root = join(here, '..')
-const fixtureDir = join(here, 'fixtures', 'dsh-0.3.0-rc.2', 'theme')
+const fixtureDir = join(here, 'fixtures', 'dsh-0.3.0-rc.3', 'theme')
 const THEME_FILES = ['base.css', 'design-platform.css', 'gradient-shadow-text.css']
-const DSH_VERSION = '0.3.0-rc.2'
+const DSH_VERSION = '0.3.0-rc.3'
 
 const checks = []
 function check(name, pass, detail) {
@@ -133,7 +133,7 @@ function captureInjectedCss() {
 }
 
 /* ------------------------------------------------------------------ *
- * 2. Parse the vendored DSH 0.3.0-rc.2 theme sheets                    *
+ * 2. Parse the vendored DSH 0.3.0-rc.3 theme sheets                    *
  * ------------------------------------------------------------------ */
 /** Split declarations at top-level semicolons (parentheses can hold commas/colons). */
 function splitDeclarations(block) {
@@ -325,7 +325,7 @@ function parsePluginRules(css) {
  * ------------------------------------------------------------------ */
 const css = captureInjectedCss()
 const manifest = JSON.parse(readFileSync(join(fixtureDir, 'manifest.json'), 'utf8'))
-equal('theme fixture records DSH 0.3.0-rc.2', [manifest.dshVersion, manifest.packageVersion], [DSH_VERSION, DSH_VERSION])
+equal('theme fixture records DSH 0.3.0-rc.3', [manifest.dshVersion, manifest.packageVersion], [DSH_VERSION, DSH_VERSION])
 check('theme fixture is the ui-theme package', manifest.package === '@deepseek-ai/dsh-client-ui-theme' && manifest.license === 'MIT')
 
 for (const file of THEME_FILES) {
@@ -333,7 +333,7 @@ for (const file of THEME_FILES) {
   check(`vendored ${file} matches manifest SHA-256`, sha256(text) === manifest.files[file]?.sha256)
 }
 
-// When the test runs on a machine with DSH 0.3.0-rc.2 installed, prove the
+// When the test runs on a machine with DSH 0.3.0-rc.3 installed, prove the
 // vendored fixture is byte-identical to the live theme sheets.
 const installDir = process.env.DSH_INSTALL_DIR
 let liveChecked = false
@@ -349,7 +349,7 @@ if (typeof installDir === 'string' && installDir !== '' && existsSync(join(insta
           mismatches.push(file)
         }
       }
-      check('vendored theme sheets match the installed DSH 0.3.0-rc.2 sources', mismatches.length === 0, mismatches.join(', '))
+      check('vendored theme sheets match the installed DSH 0.3.0-rc.3 sources', mismatches.length === 0, mismatches.join(', '))
     }
   } catch (error) {
     console.log(`info  live DSH theme comparison skipped: ${String(error.message || error)}`)
@@ -380,14 +380,14 @@ if (!liveChecked && typeof installDir === 'string' && installDir !== ''
       if (live.version === DSH_VERSION && live.themeVersion === DSH_VERSION) {
         liveChecked = true
         const mismatches = THEME_FILES.filter((file) => live.files[file] !== manifest.files[file]?.sha256)
-        check('vendored theme sheets match the installed DSH 0.3.0-rc.2 sources', mismatches.length === 0, mismatches.join(', '))
+        check('vendored theme sheets match the installed DSH 0.3.0-rc.3 sources', mismatches.length === 0, mismatches.join(', '))
       }
     } catch (error) {
       console.log(`info  live DSH theme comparison skipped: ${String(error.message || error)}`)
     }
   }
 }
-if (!liveChecked) console.log('info  DSH_INSTALL_DIR does not point at 0.3.0-rc.2; using vendored theme sheets only')
+if (!liveChecked) console.log('info  DSH_INSTALL_DIR does not point at 0.3.0-rc.3; using vendored theme sheets only')
 
 const palettes = loadThemePalettes()
 check('fixture parser found both palettes', Object.keys(palettes.light).length > 150 && Object.keys(palettes.dark).length > 150,
@@ -454,36 +454,56 @@ const requiredSelectors = [
   '.dsh-enh-btn', '.dsh-enh-btn-primary', '.dsh-enh-btn-danger', '.dsh-enh-notice',
   '.dsh-enh-overlay', '.dsh-enh-dialog', '.dsh-enh-dialog-body', '.dsh-enh-dialog-error',
   '.dsh-enh-dialog-note', '.dsh-enh-footer-button', '.dsh-enh-footer-badge', '.dsh-enh-icon-button',
-  '.dsh-enh-ws-done-dot', '.dsh-enh-ws-done-dot::after',
+  '.dsh-enh-ws-status', '.dsh-enh-ws-status-badge', '.dsh-enh-ws-status-icon',
+  '.dsh-enh-retention', '.dsh-enh-retention-label', '.dsh-enh-retention-input', '.dsh-enh-retention-hint',
+  '.dsh-enh-ws-status-icon[data-state="warning"]', '.dsh-enh-ws-status-icon[data-state="ongoing"]',
+  '.dsh-enh-ws-status-icon[data-state="error"]', '.dsh-enh-ws-status-icon[data-state="done"]',
+  '.dsh-enh-ws-status-badge[data-state="warning"]', '.dsh-enh-ws-status-badge[data-state="ongoing"]',
+  '.dsh-enh-ws-status-badge[data-state="error"]', '.dsh-enh-ws-status-badge[data-state="done"]',
   '.dsh-enh-trash-list',
   'button.dsh-enh-menu-item-danger', 'button.dsh-enh-menu-item-danger:hover',
   '.dsh-enh-menu-item-danger .dsh-enh-menu-danger-color',
 ]
 const absentSelectors = requiredSelectors.filter((selector) => !ruleBySelector.has(selector))
 check('all public UI class selectors remain present', absentSelectors.length === 0, absentSelectors.join(', '))
-// Match DSH's StateDot({ state: 'done' }) exactly: a 10px flex-none inline
-// box whose ::after inset 20% paints the 6px currentColor core from the
-// official success token. No halo, no custom blue, no session-row dot styles.
+// Workspace-level status badges: each state has its own tinted pill and
+// semantic icon colour; only the running spinner animates. Session rows gain
+// no dot styles.
 for (const [selector, property, expected] of [
-  ['.dsh-enh-ws-done-dot', 'position', 'relative'],
-  ['.dsh-enh-ws-done-dot', 'display', 'inline-block'],
-  ['.dsh-enh-ws-done-dot', 'flex', 'none'],
-  ['.dsh-enh-ws-done-dot', 'width', '10px'],
-  ['.dsh-enh-ws-done-dot', 'height', '10px'],
-  ['.dsh-enh-ws-done-dot', 'color', 'var(--dsw-alias-state-success-primary)'],
-  ['.dsh-enh-ws-done-dot::after', 'content', "''"],
-  ['.dsh-enh-ws-done-dot::after', 'position', 'absolute'],
-  ['.dsh-enh-ws-done-dot::after', 'inset', '20%'],
-  ['.dsh-enh-ws-done-dot::after', 'border-radius', '50%'],
-  ['.dsh-enh-ws-done-dot::after', 'corner-shape', 'round'],
-  ['.dsh-enh-ws-done-dot::after', 'background', 'currentColor'],
+  ['.dsh-enh-ws-status', 'display', 'inline-flex'],
+  ['.dsh-enh-ws-status', 'flex', 'none'],
+  ['.dsh-enh-ws-status-badge', 'display', 'inline-flex'],
+  ['.dsh-enh-ws-status-badge', 'background', 'var(--dsw-alias-interactive-bg-hover)'],
+  ['.dsh-enh-ws-status-badge', 'color', 'var(--dsw-alias-label-primary)'],
+  ['.dsh-enh-ws-status-badge', 'height', '18px'],
+  ['.dsh-enh-ws-status-badge[data-state="warning"]', 'background', 'var(--dsw-alias-state-warn-tertiary)'],
+  ['.dsh-enh-ws-status-badge[data-state="error"]', 'background', 'var(--dsw-alias-interactive-bg-hover-danger)'],
+  ['.dsh-enh-ws-status-badge[data-state="ongoing"]', 'background', 'var(--dsw-alias-state-business-tertiary)'],
+  ['.dsh-enh-ws-status-badge[data-state="done"]', 'background', 'var(--dsw-alias-state-success-tertiary)'],
+  ['.dsh-enh-ws-status-icon', 'display', 'inline-flex'],
+  ['.dsh-enh-ws-status-icon', 'width', '12px'],
+  ['.dsh-enh-ws-status-icon', 'height', '12px'],
+  ['.dsh-enh-ws-status-icon[data-state="warning"]', 'color', 'var(--dsw-alias-state-warn-primary)'],
+  ['.dsh-enh-ws-status-icon[data-state="ongoing"]', 'color', 'var(--dsw-alias-state-business-primary)'],
+  ['.dsh-enh-ws-status-icon[data-state="ongoing"]', 'animation', 'dsh-enh-spin 1.2s linear infinite'],
+  ['.dsh-enh-ws-status-icon[data-state="error"]', 'color', 'var(--dsw-alias-state-error-primary)'],
+  ['.dsh-enh-ws-status-icon[data-state="done"]', 'color', 'var(--dsw-alias-state-success-primary)'],
 ]) {
-  check(`workspace done dot matches StateDot: ${selector} ${property}`,
+  check(`workspace status badge CSS: ${selector} ${property}`,
     declaration(selector, property) === expected, declaration(selector, property))
 }
-check('session-row blue dot styles and halo are removed',
-  !css.includes('dsh-enh-unread-dot') && ruleBySelector.get('.dsh-enh-ws-done-dot')?.declarations['box-shadow'] === undefined
-    && css.includes('.dsh-enh-ws-done-dot'))
+check('only the running icon animates (one spinner), with a reduced-motion fallback',
+  (css.match(/animation:dsh-enh-spin/g) || []).length === 1
+    && css.includes('@keyframes dsh-enh-spin')
+    && css.includes('to{transform:rotate(360deg)}')
+    && css.includes('@media (prefers-reduced-motion: reduce)')
+    && css.includes('.dsh-enh-ws-status-icon[data-state="ongoing"]{animation:none}'))
+check('session-row blue dot styles, halo and old lone-dot styles are removed',
+  !css.includes('dsh-enh-unread-dot') && !css.includes('dsh-enh-ws-done-dot'))
+check('the retention control sits below the header and keeps its explanation unstyled by fixed colours',
+  declaration('.dsh-enh-retention-hint', 'color') === 'var(--dsw-alias-label-secondary)'
+    && declaration('.dsh-enh-retention', 'flex') === 'none'
+    && declaration('.dsh-enh-retention-dirty', 'color') === 'var(--dsw-alias-state-warn-label)')
 // The modal panel itself must not scroll: only the list scrolls, while the
 // header, notice and the empty-trash footer stay fixed inside the dialog.
 check('the modal trash panel clips its content and is a shrinkable flex column',

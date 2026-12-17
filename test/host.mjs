@@ -130,6 +130,7 @@ function mount(options = {}) {
     baseCtx.openWorkspaceFolder = options.openWorkspaceFolder ?? (async (workspacePath) => { opened.push(workspacePath) })
   }
   if (typeof options.trashBarrier === 'function') baseCtx.dshEnhancerTrashBarrier = options.trashBarrier
+  if (Number.isInteger(options.retentionIntervalMs)) baseCtx.dshEnhancerRetentionIntervalMs = options.retentionIntervalMs
   /**
    * A real Cordis context is a proxy that throws when a plugin reads a service
    * it was not injected with; the proxy mirrors that so such a read fails here
@@ -173,6 +174,18 @@ async function makeSession(home, sessionId, options = {}) {
   await writeFile(join(dir, 'session.lock'), '', 'utf8')
   return { dir, group }
 }
+
+/** Rewrite one trashed entry's manifest; `undefined` values remove the key. */
+async function editManifest(home, entryId, patch) {
+  const file = join(home, 'trash', 'sessions', entryId, 'manifest.json')
+  const manifest = JSON.parse(await readFile(file, 'utf8'))
+  const next = Object.assign({}, manifest, patch)
+  for (const key of Object.keys(next)) if (next[key] === undefined) delete next[key]
+  await writeFile(file, JSON.stringify(next), 'utf8')
+  return next
+}
+
+const DAY = 24 * 60 * 60 * 1000
 
 /** Fake sessionPersistence + sessionController over a fixed row set. */
 function makeSessionServices(rows) {
@@ -860,6 +873,174 @@ try {
       JSON.parse((await call(instance.route, 'GET', '/state')).body).purgedSessionIds, [sid])
     instance.dispose()
   }
+  // R1. Retention state: default 30 days, mutation, SSE, validation, reload.
+  {
+    const dir = await caseDir('case-retention-state')
+    process.env.DSH_HOME = dir
+    const instance = mount()
+    const initial = JSON.parse((await call(instance.route, 'GET', '/state')).body)
+    equal('trash retention defaults to 30 days', initial.trashRetentionDays, 30)
+    const stream = await call(instance.route, 'GET', '/stream')
+    const changed = JSON.parse((await call(instance.route, 'POST', '/mutate', { type: 'setTrashRetentionDays', days: 7 })).body)
+    equal('setTrashRetentionDays updates the state', changed.trashRetentionDays, 7)
+    equal('SSE broadcasts the new retention', lastFrame(stream).trashRetentionDays, 7)
+    equal('retention is persisted on disk', JSON.parse(await readFile(join(dir, 'storages', 'dsh-enhancer.json'), 'utf8')).trashRetentionDays, 7)
+    let badAccepted = 0
+    for (const value of [0, -1, 1.5, '7', null, true, 36501]) {
+      const response = await call(instance.route, 'POST', '/mutate', { type: 'setTrashRetentionDays', days: value })
+      if (response.statusCode !== 400) badAccepted += 1
+    }
+    equal('invalid retention values are rejected', badAccepted, 0)
+    equal('rejected values leave the retention untouched', JSON.parse((await call(instance.route, 'GET', '/state')).body).trashRetentionDays, 7)
+    const same = JSON.parse((await call(instance.route, 'POST', '/mutate', { type: 'setTrashRetentionDays', days: 7 })).body)
+    equal('saving the same retention is idempotent', same.trashRetentionDays, 7)
+    instance.dispose()
+    const reload = mount()
+    equal('retention reloads from disk after a Host restart', JSON.parse((await call(reload.route, 'GET', '/state')).body).trashRetentionDays, 7)
+    reload.dispose()
+  }
+
+  // R2. Opening the trash sweeps only entries past the retention; tombstones follow.
+  {
+    const dir = await caseDir('case-retention-sweep')
+    process.env.DSH_HOME = dir
+    const rows = [
+      { sessionId: 'old', title: 'Old', cwd: '/tmp/demo' },
+      { sessionId: 'young', title: 'Young', cwd: '/tmp/demo' },
+      { sessionId: 'undated', title: 'Undated', cwd: '/tmp/demo' },
+    ]
+    const services = makeSessionServices(rows)
+    const instance = mount({ registry: makeWorkspaceRegistry([]), ...services })
+    const manifests = {}
+    for (const row of rows) {
+      await makeSession(dir, row.sessionId)
+      const moved = JSON.parse((await call(instance.route, 'POST', '/trash/move', { sessionId: row.sessionId })).body)
+      manifests[row.sessionId] = moved.entry
+    }
+    const now = Date.now()
+    await editManifest(dir, manifests.old.entryId, { deletedAt: new Date(now - (30 * DAY + 3600_000)).toISOString() })
+    await editManifest(dir, manifests.young.entryId, { deletedAt: new Date(now - (30 * DAY - 3600_000)).toISOString() })
+    await editManifest(dir, manifests.undated.entryId, { deletedAt: undefined })
+    const listed = JSON.parse((await call(instance.route, 'GET', '/trash')).body)
+    equal('retention sweep removes only entries past 30 days', listed.entries.map((item) => item.sessionId), ['young', 'undated'])
+    equal('the trash listing reports the effective retention', listed.retentionDays, 30)
+    check('the expired trash entry directory is permanently removed', await stat(join(dir, 'trash', 'sessions', manifests.old.entryId)).then(() => false, () => true))
+    check('a younger entry stays on disk', await stat(join(dir, 'trash', 'sessions', manifests.young.entryId)).then(() => true, () => false))
+    check('an entry with an unreadable date is never auto-deleted', await stat(join(dir, 'trash', 'sessions', manifests.undated.entryId)).then(() => true, () => false))
+    const stateAfter = JSON.parse(await readFile(join(dir, 'storages', 'dsh-enhancer.json'), 'utf8'))
+    equal('the expired session is tombstoned so opened ghosts stay hidden', stateAfter.purgedSessionIds, ['old'])
+    check('a non-expired session is not tombstoned', !stateAfter.purgedSessionIds.includes('young'))
+    instance.dispose()
+  }
+
+  // R3. Shortening the retention sweeps right away, before the mutation answers.
+  {
+    const dir = await caseDir('case-retention-shorten')
+    process.env.DSH_HOME = dir
+    const services = makeSessionServices([{ sessionId: 'ret-10d', title: 'Ten days', cwd: '/tmp/demo' }])
+    const instance = mount({ registry: makeWorkspaceRegistry([]), ...services })
+    await makeSession(dir, 'ret-10d')
+    const moved = JSON.parse((await call(instance.route, 'POST', '/trash/move', { sessionId: 'ret-10d' })).body)
+    await editManifest(dir, moved.entry.entryId, { deletedAt: new Date(Date.now() - 10 * DAY).toISOString() })
+    equal('a 10-day-old entry stays under the default 30-day retention', JSON.parse((await call(instance.route, 'GET', '/trash')).body).entries.length, 1)
+    const shortened = JSON.parse((await call(instance.route, 'POST', '/mutate', { type: 'setTrashRetentionDays', days: 7 })).body)
+    equal('shortening the retention immediately tombstones newly expired sessions', shortened.purgedSessionIds, ['ret-10d'])
+    const listed = JSON.parse((await call(instance.route, 'GET', '/trash')).body)
+    equal('the trash is empty right after shortening', listed.entries.length, 0)
+    equal('the effective retention is 7', listed.retentionDays, 7)
+    check('the shortened entry directory is gone', await stat(join(dir, 'trash', 'sessions', moved.entry.entryId)).then(() => false, () => true))
+    instance.dispose()
+  }
+
+  // R4. A parent cascade expires as a unit; a child's expiry never outruns its parent.
+  {
+    const dir = await caseDir('case-retention-cascade')
+    process.env.DSH_HOME = dir
+    const parent = 'ret-parent'
+    const child = 'ret-child'
+    const late = 'ret-other-parent'
+    const early = 'ret-early-child'
+    const services = makeSessionServices([
+      { sessionId: parent, title: 'Parent', cwd: '/tmp/demo' },
+      { sessionId: child, title: 'Child', cwd: '/tmp/demo', parentSessionId: parent },
+      { sessionId: late, title: 'Other parent', cwd: '/tmp/demo' },
+      { sessionId: early, title: 'Old child of young parent', cwd: '/tmp/demo', parentSessionId: late },
+    ])
+    const instance = mount({ registry: makeWorkspaceRegistry([]), ...services })
+    for (const id of [child, parent, early, late]) await makeSession(dir, id)
+    const movedParent = JSON.parse((await call(instance.route, 'POST', '/trash/move', { sessionId: parent, includeChildren: true })).body)
+    const movedLate = JSON.parse((await call(instance.route, 'POST', '/trash/move', { sessionId: late, includeChildren: true })).body)
+    // Parent expired long ago, its child moved "recently": the whole group goes.
+    await editManifest(dir, movedParent.entry.entryId, { deletedAt: new Date(Date.now() - 40 * DAY).toISOString() })
+    const parentManifest = JSON.parse(await readFile(join(dir, 'trash', 'sessions', movedParent.entry.entryId, 'manifest.json'), 'utf8'))
+    for (const item of parentManifest.children) await editManifest(dir, item.entryId, { deletedAt: new Date().toISOString() })
+    // Young parent with a child manifest that claims to be old: wait for the parent.
+    await editManifest(dir, movedLate.entry.entryId, { deletedAt: new Date(Date.now() - 2 * DAY).toISOString() })
+    const lateManifest = JSON.parse(await readFile(join(dir, 'trash', 'sessions', movedLate.entry.entryId, 'manifest.json'), 'utf8'))
+    for (const item of lateManifest.children) await editManifest(dir, item.entryId, { deletedAt: new Date(Date.now() - 40 * DAY).toISOString() })
+    const listed = JSON.parse((await call(instance.route, 'GET', '/trash')).body)
+    equal('an expired parent group cascades to its recent child while a young parent keeps its old child',
+      listed.entries.map((item) => item.sessionId).sort(), [early, late].sort())
+    const stateAfter = JSON.parse(await readFile(join(dir, 'storages', 'dsh-enhancer.json'), 'utf8'))
+    equal('cascade tombstones include parent and child of the expired group only', stateAfter.purgedSessionIds.slice().sort(), [child, parent].sort())
+    check('the young parent keeps its entry directory', await stat(join(dir, 'trash', 'sessions', movedLate.entry.entryId)).then(() => true, () => false))
+    instance.dispose()
+  }
+
+  // R5. The sweep timer runs with no client attached and no trash request.
+  {
+    const dir = await caseDir('case-retention-timer')
+    process.env.DSH_HOME = dir
+    const services = makeSessionServices([{ sessionId: 'ret-timer', title: 'Timer', cwd: '/tmp/demo' }])
+    const mover = mount({ registry: makeWorkspaceRegistry([]), ...services })
+    await makeSession(dir, 'ret-timer')
+    const moved = JSON.parse((await call(mover.route, 'POST', '/trash/move', { sessionId: 'ret-timer' })).body)
+    mover.dispose()
+    await editManifest(dir, moved.entry.entryId, { deletedAt: new Date(Date.now() - 31 * DAY).toISOString() })
+    const sweeper = mount({ registry: makeWorkspaceRegistry([]), retentionIntervalMs: 25 })
+    let gone = false
+    for (let attempt = 0; attempt < 60 && !gone; attempt += 1) {
+      await sleep(25)
+      gone = await stat(join(dir, 'trash', 'sessions', moved.entry.entryId)).then(() => false, () => true)
+    }
+    check('the retention timer removes an expired entry with no trash request and no client', gone)
+    let tombstoned = false
+    for (let attempt = 0; attempt < 60 && !tombstoned; attempt += 1) {
+      const state = JSON.parse(await readFile(join(dir, 'storages', 'dsh-enhancer.json'), 'utf8'))
+      tombstoned = state.purgedSessionIds.includes('ret-timer')
+      if (!tombstoned) await sleep(25)
+    }
+    check('the timer sweep persists the tombstone too', tombstoned)
+    sweeper.dispose()
+  }
+
+  // R6. No count or size cap: every trash entry is listed.
+  {
+    const dir = await caseDir('case-retention-nocap')
+    process.env.DSH_HOME = dir
+    const total = 1005
+    const root = join(dir, 'trash', 'sessions')
+    await mkdir(root, { recursive: true })
+    const nowIso = new Date().toISOString()
+    for (let batchStart = 0; batchStart < total; batchStart += 100) {
+      const jobs = []
+      for (let index = batchStart; index < Math.min(total, batchStart + 100); index += 1) {
+        const entryId = `nocap-${String(index).padStart(4, '0')}`
+        const entryDir = join(root, entryId)
+        jobs.push(mkdir(entryDir, { recursive: true }).then(() => writeFile(join(entryDir, 'manifest.json'), JSON.stringify({
+          entryId, sessionId: `nocap-session-${index}`, title: `Entry ${index}`, deletedAt: nowIso, sizeBytes: 1, children: [],
+        }), 'utf8')))
+      }
+      await Promise.all(jobs)
+    }
+    const instance = mount({ registry: makeWorkspaceRegistry([]) })
+    const listed = JSON.parse((await call(instance.route, 'GET', '/trash')).body)
+    equal('the trash lists all entries beyond the old 1000-entry cap', listed.entries.length, total)
+    check('no listing cap is applied to the first or last entry',
+      listed.entries.some((item) => item.entryId === 'nocap-0000') && listed.entries.some((item) => item.entryId === 'nocap-1004'))
+    instance.dispose()
+  }
+
 } finally {
   await rm(home, { recursive: true, force: true })
 }

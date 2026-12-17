@@ -10,6 +10,57 @@ menu enhancements without changing the package name again.
 
 ## [Unreleased]
 
+## [1.7.0] — 2026-12-17
+
+### Added
+
+- **Trash retention** (`trashRetentionDays`, default 30, in whole days) configured
+  from Settings → Plugins → Trash and the floating Trash panel. The control sits
+  above the list with a permanent explanation directly underneath that always
+  shows the saved value: items in the trash longer than that many days are
+  permanently deleted automatically. Each row shows its remaining days
+  (`还剩 N 天`, or `即将自动删除` once overdue). The move-to-trash confirmation also
+  states the automatic deletion.
+- Expired entries are swept on Host start, every minute, on `GET /trash`, and
+  immediately when a save shortens the retention. Purging a parent entry expires
+  its children with it; manifests without a readable `deletedAt` are never
+  auto-deleted. Sweeps reuse the cross-process trash lock and durable tombstone
+  path, so opened sessions stay hidden after their files are gone.
+- **Workspace status badges** replace the lone green done dot. Every workspace
+  title now shows counted dot badges for running (blue), waiting for you
+  (amber: approval / plan review / question), failed-unread (red) and
+  successful-unread (green). Counts aggregate `workspace.sessionIds` with
+  `uiSession.sessionStatus`, so collapsed workspaces show them without session
+  row DOM. Hover titles spell out the counts (and the waiting breakdown).
+- **Compatibility diagnostics**: missed slots / optional services are collected
+  instead of failing silently and listed at the bottom of the Trash panel under
+  "Compatibility diagnostics (verified against DSH 0.3.0-rc.3)", with the missed
+  slot or injection point named in the message.
+- **Multi-select presets and range select**: while a workspace is selecting, its
+  menu adds **Select all in this workspace** and **Select archived only**; the
+  delete count updates in the open menu. Shift-click selects a range from the
+  last plain-clicked checkbox in sidebar order. Selection stays strictly inside
+  one workspace; other workspaces' multi-select entry stays disabled.
+
+### Changed
+
+- Workspace status badges now carry a per-state inline SVG glyph instead of a
+  plain coloured dot: blue rotating spinner ring = running, amber circled `!` =
+  waiting for you, red circled `✕` = failed-unread, green circled `✓` =
+  successful-unread, each on a softly tinted pill. Only the running spinner
+  animates (1.2s linear; stopped under `prefers-reduced-motion: reduce`). Badge
+  order follows urgency: waiting → failed-unread → running → successful-unread.
+- The trash has no entry-count or size cap (the old 1000-entry listing cap is
+  removed). The `GET /trash` response now also carries `retentionDays`; the
+  retention change is the incremental mutation `{ type: 'setTrashRetentionDays', days }`.
+- Trash hint and move confirmations no longer promise "restore at any time";
+  they reference the retention period.
+- Declared and verified target moved to DSH **0.3.0-rc.3**
+  (`engines.dsh: ^0.3.0-rc.3`); the vendored theme fixture was re-recorded for
+  rc.3 (its three CSS sheets are byte-identical to rc.2).
+- No system notifications are added; `dsh-session-notification` already covers
+  that surface.
+
 ## [1.6.3] — 2026-12-16
 
 ### Fixed

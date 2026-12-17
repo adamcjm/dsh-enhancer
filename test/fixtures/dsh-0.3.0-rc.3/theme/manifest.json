@@ -1,10 +1,10 @@
 {
-  "dshVersion": "0.3.0-rc.2",
+  "dshVersion": "0.3.0-rc.3",
   "package": "@deepseek-ai/dsh-client-ui-theme",
-  "packageVersion": "0.3.0-rc.2",
+  "packageVersion": "0.3.0-rc.3",
   "license": "MIT",
   "source": "node_modules/@deepseek-ai/dsh-client-ui-theme/src/styles",
-  "copiedAt": "2026-12-15",
+  "copiedAt": "2026-12-17",
   "files": {
     "design-platform.css": {
       "bytes": 30325,
