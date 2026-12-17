@@ -8,7 +8,23 @@ This package is the successor of `@adamcjm/dsh-workspace-visibility`. Its 0.x hi
 not repeated here; it lives in that repository. The rename makes room for further workspace
 menu enhancements without changing the package name again.
 
-## [Unreleased]
+## [1.7.1] — 2026-12-17
+
+### Added
+
+- Complete bilingual feature documentation in `README.md` (English) and
+  `docs/README.zh-CN.md` (Chinese): floating Trash panel entry point, trash
+  panel actions and parent-child semantics, preset/range-selection details,
+  compatibility diagnostics and the retention sweep schedule.
+- Sanitized README images and animated GIFs under `docs/assets/en/` and
+  `docs/assets/zh/` (hero overview, workspace status animation, workspace-scoped
+  multi-select animation, trash retention screenshot and retention animation).
+  Every asset uses fictional demo data rendered from a standalone page with the
+  real DSH theme tokens, plugin CSS and SVG glyphs; the reproducible generator
+  lives in `scripts/readme-media/` (`node scripts/readme-media/build.mjs`).
+- README install/theme descriptions now mention the per-state badge colours and
+  icon shapes, while the trashing order is documented accurately (files move
+  before registry detach).
 
 ## [1.7.0] — 2026-12-17
 

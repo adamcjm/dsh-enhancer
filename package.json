@@ -1,6 +1,6 @@
 {
   "name": "@adamcjm/dsh-enhancer",
-  "version": "1.7.0",
+  "version": "1.7.1",
   "description": "Quality-of-life enhancements for the DSH workspace sidebar: open workspace folders, hide/restore workspaces, restorable session trash with configurable auto-deleting retention (30 days by default), workspace-scoped multi-select with select-all/archived presets and Shift range selection, and workspace-level status badges (running, waiting, failed-unread, successful-unread).",
   "type": "module",
   "main": "lib/index.js",

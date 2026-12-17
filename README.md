@@ -10,6 +10,10 @@ everyday operations the shipped workspace menus are missing. It is deliberately 
 after the *area* rather than one feature, so new menu enhancements can be added without
 renaming the package again.
 
+![dsh-enhancer overview: synthetic demo sidebar with workspace status badges](docs/assets/en/hero.png)
+
+*Illustrative overview, rendered from a standalone demo page with fictional workspaces and sessions (`acme-dashboard`, `notes-service`, …) using the plugin's real CSS and SVG glyphs. No real workspace, session or user data is shown.*
+
 Today it ships these workspace and sidebar enhancements:
 
 | Where | Entry | What it does |
@@ -20,7 +24,7 @@ Today it ships these workspace and sidebar enhancements:
 | Session row → "…" menu | **Move to Trash** | Moves the session's files to `$DSH_HOME/trash`; restore it before the retention expires |
 | Workspace row → "…" menu | **Select sessions** | Workspace-scoped multi-select. While selecting: **Select all in this workspace**, **Select archived only**, **Delete selected sessions (n)** and **Cancel selection**. Shift-click a checkbox selects a range from the last clicked row |
 | Workspace title | **Status badges** | Counted icon badges after the title: blue rotating spinner = running, amber circled `!` = waiting for you (approval / plan review / question), red circled `✕` = failed-unread, green circled `✓` = successful-unread. Aggregated from `workspace.sessionIds`, so collapsed workspaces show them too; only running animates; no session-row marker is added |
-| Settings → Plugins → Trash (also in the floating Trash panel) | **Trash retention** | Whole days, 30 by default. Entries older than the retention are permanently deleted automatically; the control carries a permanent explanation underneath and every trash row shows how many days are left |
+| Settings → Plugins → Trash, or the sidebar-footer Trash button → floating panel | **Trash retention** | Whole days, 30 by default. Entries older than the retention are permanently deleted automatically; the control carries a permanent explanation underneath and every trash row shows how many days are left |
 
 Almost display-only by design:
 
@@ -75,6 +79,13 @@ Point the profile at this checkout instead of the registry:
   }
 }
 ```
+
+The README images and GIFs are generated from a standalone synthetic demo page containing
+only fictional data (`acme-dashboard`, `notes-service`, …); nothing is captured from a real
+DSH profile. The demo inlines the DSH theme tokens, the plugin's production CSS and the
+four status glyphs. Rebuild them with `node scripts/readme-media/build.mjs` (needs local
+Google Chrome, Python 3 with Pillow and ImageMagick; override the browser path with
+`CHROME_BIN`). Each language gets its own set under `docs/assets/en/` and `docs/assets/zh/`.
 
 `npm test` runs three zero-dependency suites: the browser half in a `vm` sandbox with a
 fake DOM (`test/verify.mjs`), the Host half against a temp `DSH_HOME` and Node-style
@@ -139,8 +150,19 @@ Files move to `$DSH_HOME/trash/sessions/<timestamp>_<sessionId>/data/`, beside a
 `manifest.json` that records the title, workspace, cwd, original relative path, size and the
 child entries created by the same deletion.
 
-**Restore from Settings → Plugins → Trash.** The tab lists every deleted session with its
-title, workspace, age, size and child count. Tick the entries you want, then:
+### Trash panel: restore, delete permanently, empty
+
+The same panel opens from two entry points:
+
+- **Settings → Plugins → Trash** — the dedicated plugins-page tab;
+- the **Trash button in the sidebar footer**, next to Settings, which carries a count badge
+  for top-level trash entries — clicking it toggles the floating Trash dialog.
+
+The list shows **top-level** trash entries only. Each row displays the session title, owning
+workspace, relative deletion age, remaining retention days, size and child count. Child
+entries cascaded with a parent are stored separately but do not get their own row: they
+travel with the parent when it is restored or deleted. Tick entries (or **Select all**) to
+enable the actions:
 
 | Button | Scope | Confirmation |
 | --- | --- | --- |
@@ -150,9 +172,13 @@ title, workspace, age, size and child count. Tick the entries you want, then:
 
 Restoring a parent also restores the child entries created with it. Restored sessions are
 re-attached to their original workspace when it still exists, otherwise re-grouped by their
-cwd. `Empty trash` only removes `$DSH_HOME/trash/sessions/*` — it never touches DSH's own
-`sessions/` directory. In the floating Trash panel only the session list scrolls; the
-**Empty trash (N)** footer stays fixed at the bottom of the dialog.
+cwd. If a restored row does not appear in the sidebar right away, the panel shows a notice
+suggesting a page refresh (Cmd+R) while it retries the session pull in the background.
+Partial restore/purge answers keep the successful items applied, list the failed ones with
+their reasons, and leave failed selections available for retry. `Empty trash` removes only
+`$DSH_HOME/trash/sessions/*` — it never touches DSH's own `sessions/` directory. In the
+floating Trash panel only the session list scrolls: the header, retention control, notices
+and the fixed **Empty trash (N)** footer stay in place.
 
 Permanent deletion records each removed session id (including children removed by a cascade)
 as a durable tombstone in `$DSH_HOME/storages/dsh-enhancer.json`. DSH's Host keeps a session
@@ -176,6 +202,12 @@ under the control and always shows the currently effective value, e.g. *Items ke
 in the trash for more than 30 days are permanently deleted automatically and cannot
 be recovered.*
 
+![English demo of the Trash panel and retention setting](docs/assets/en/trash-retention.png)
+
+![Animation: changing retention from 30 to 7 days updates the explanation and immediately deletes an overdue entry](docs/assets/en/trash-retention.gif)
+
+*Retention illustration with synthetic data. The GIF shows the 30 → 7 day change: until **Save** is pressed the explanation still shows 30 days; after saving, the Host sweeps immediately, the 10-day-old entry disappears and the remaining countdowns become 4 and 6 days.*
+
 - Entries count from the manifest's `deletedAt`. Purging a parent group expires its
   child entries with it. An entry without a readable date is left alone.
 - Sweeps run when the Host starts, every minute on an unref'd timer, whenever
@@ -190,13 +222,9 @@ be recovered.*
 - The setting is saved explicitly with **Save**; the explanation reflects the saved
   value, the input never changes the retention until saved, and shortening the
   retention may purge already-overdue entries right away.
-- Trash rows show `还剩 N 天` and overdue rows awaiting a sweep show `即将自动删除`.
-  The move-to-trash confirmation also states the automatic permanent deletion.
-- If an optional slot or service is unavailable, the Trash panel lists a
-  **Compatibility diagnostics** block at the bottom naming the missed slot or
-  injection point (for example `slots unavailable; trash UI is off`), and the
-  other features keep running. The block names the verified DSH target
-  (0.3.0-rc.3).
+- Trash rows show `N days left` / `还剩 N 天` and overdue rows awaiting a sweep show
+  `Deleted automatically soon` / `即将自动删除`. The move-to-trash confirmation also
+  states the automatic permanent deletion.
 
 ### Select and delete several sessions
 
@@ -204,12 +232,25 @@ Selection is strictly workspace-scoped: while one workspace is selecting, every
 other workspace keeps its **Select sessions** entry visible but disabled, and
 only the active workspace's visible session rows receive checkboxes.
 
-Once a workspace is selecting, its "…" menu also offers **Select all in this
-workspace**, **Select archived only** (archived sessions that are currently
-visible, blank rows excluded; the archived preset can select archived sessions
-even when their rows are hidden) and **Delete selected sessions (n)**. Shift-click a
-checkbox selects a contiguous range from the last plain-clicked row in sidebar
-order; clicking the anchor again without Shift just toggles that row.
+Once a workspace is selecting, its "…" menu offers these workspace-scoped actions:
+
+- **Select all in this workspace** replaces the selection with every eligible main session
+  of this workspace known to the client's trash-filtered session list. Archived sessions are
+  included; blank sessions and subagent/side sessions are excluded.
+- **Select archived only** replaces the selection with this workspace's eligible archived
+  sessions. This works even while archived rows are hidden by the current View options —
+  the hidden sessions still count and are deleted; checkboxes only appear when their rows
+  are visible.
+- **Delete selected sessions (n)** shows the live count in the open menu (disabled at n = 0)
+  and starts the batch flow described below; **Cancel selection** leaves the mode.
+- **Shift-click** a checkbox selects the contiguous range from the last plain-clicked row to
+  the Shift-clicked row in sidebar order (only rows currently showing checkboxes take part).
+  Repeated Shift-clicks extend or shrink the range from the same anchor; a plain click moves
+  the anchor to that row.
+
+![Animation: selecting a checkbox, Shift-clicking a range, then choosing archived-only and select-all presets](docs/assets/en/multi-select.gif)
+
+*Animation with synthetic data. The archived row is shown expanded for illustration; when it is hidden in DSH, **Select archived only** still works and the delete count includes the hidden archived sessions.*
 
 1. Open the workspace row's "…" menu and choose **Select sessions**. The workspace title row
    shows a **Selecting** badge, and only that workspace's visible, non-blank session rows gain
@@ -220,9 +261,11 @@ order; clicking the anchor again without Shift just toggles that row.
 2. Tick the checkboxes. Clicking a checkbox toggles the selection without opening the
    session; clicking a session title still opens it and keeps the selection. Selection state
    lives in page memory only, so reloading the page leaves the mode.
-3. Re-open the same workspace's menu. It now shows **Delete selected sessions (n)** (disabled
-   at n = 0) and **Cancel selection** instead of **Select sessions**. While one workspace is
-   selecting, other workspace menus keep **Select sessions** visible but disabled.
+3. Re-open the same workspace's menu. It now shows **Select all in this workspace**,
+   **Select archived only**, **Delete selected sessions (n)** and **Cancel selection** instead
+   of **Select sessions**; the open menu updates its count as the selection changes. While
+   one workspace is selecting, other workspace menus keep **Select sessions** visible but
+   disabled.
 4. **Delete selected sessions (n)** first inspects every chosen session and its direct
    children, then opens a confirmation. A running selected session, or a running direct
    child, blocks the whole batch: close the dialog, stop it or deselect it, then retry. If
@@ -252,6 +295,10 @@ before the hover actions, aggregating the workspace's eligible main sessions
 state has its own inline-SVG glyph and soft tinted pill — shape and motion carry
 the meaning, colour only reinforces it:
 
+![Animation: workspace status badges — the blue spinner rotates while running, then becomes a green unread check with count 2](docs/assets/en/workspace-status.gif)
+
+*Animation with synthetic data: a running session (`spinner` + count) finishes and turns into a successful-unread check; the waiting and failed-unread badges stay static.*
+
 | Badge (icon + count) | Meaning | Source of truth |
 | --- | --- | --- |
 | amber circled **!** (static) | **waiting for you**: approval, plan review or question | `status.pendingInteraction.kind` in `{approval, plan-review, question}` |
@@ -276,6 +323,21 @@ reload resets unread history. Reading a session in the visible, focused main vie
 (or marking it read) clears its unread contribution immediately. When nothing is
 running, waiting or unread, the cluster disappears.
 
+### Compatibility diagnostics
+
+Missing optional slots or services are reported instead of failing silently. The plugin
+logs `[dsh-enhancer]` warnings to the console and, when the Trash panel is available, lists
+the same messages in a **Compatibility diagnostics** block at the bottom of that panel. Its
+heading names the verified DSH target (`0.3.0-rc.3`) and every entry names the missed slot
+or injection point — for example `workspaces.list unavailable; hide is disabled`,
+`sessions.list unavailable; trash filtering is off`, `slots unavailable; trash UI is off`,
+`uiSession.sessionStatus unavailable; workspace status badges are off`, or
+`MutationObserver unavailable; menu entries are off`. Features whose dependencies are
+present keep running. Transient sync warnings (for example a failed Host request with its
+HTTP reason) are collected with the same mechanism; repeated messages are deduplicated. If
+the `plugins.tab` slot itself is unavailable there is no Trash tab to render the block, so
+the console warning is the diagnostic.
+
 ## Themes
 
 Every color in the injected UI is a DSH semantic `--dsw-*` token from
@@ -285,8 +347,10 @@ selection into the CSS variables on `body` / `body[data-ds-dark-theme]`, so chan
 theme at runtime updates the plugin's controls without reloading the page or re-registering
 the plugin.
 
-Covered surfaces include the workspace menu entries and hidden-workspace marker, the sidebar
-footer button and its count badge, trash panel rows/checkboxes/empty state/buttons, restore
+Covered surfaces include the workspace menu entries and hidden-workspace marker, the
+per-state workspace status badges (tinted pills and semantic icon colours), the sidebar
+footer button and its count badge, trash panel rows/checkboxes/empty state/buttons, the
+retention control and its permanent explanation, compatibility diagnostics, restore
 notices, confirmation dialogs and their mask, inline errors, and primary/destructive buttons.
 Surfaces and copy are paired through DSH's label, layer, border, danger and warning tokens;
 primary buttons and the count badge use `--dsw-alias-button-primary-fill` with
@@ -323,10 +387,11 @@ screenshot-based visual regression suite.
 - **The Host half** owns the durable state and the `open-workspace` action. Opening is a
   detached `spawn` with `stdio: 'ignore'`, so the HTTP request resolves as soon as the
   launcher exists.
-- **Trashing** never edits DSH's storage directly. The Host first drops the durable
-  references through the public registry API (`detachSession`, `unarchiveSession`,
-  `unpinSession`), then renames the session directory into the trash and writes the
-  manifest. A session is located by matching the `<sessionId>` entry name inside
+- **Trashing** never edits DSH's storage in place. The Host renames the session directory
+  into the trash and writes the manifest first, then drops the durable references through
+  the public registry API (`detachSession`, `unarchiveSession`, `unpinSession`) — detach
+  happens only after the files are gone, so the sidebar cannot keep showing a session whose
+  files moved. A session is located by matching the `<sessionId>` entry name inside
   `$DSH_HOME/sessions/<group>/`, so a change in DSH's path encoding or a switch to a
   single-file layout fails closed instead of deleting the wrong thing. After restore or
   purge the browser re-pulls the session list through `sessions.refresh()` (with the retired
