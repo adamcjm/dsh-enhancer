@@ -8,6 +8,18 @@ This package is the successor of `@adamcjm/dsh-workspace-visibility`. Its 0.x hi
 not repeated here; it lives in that repository. The rename makes room for further workspace
 menu enhancements without changing the package name again.
 
+## [1.7.3] — 2026-12-17
+
+### Changed
+
+- README layout: moved every feature screenshot and GIF into a **Feature
+  gallery** section directly below the hero overview and above the feature
+  table and installation instructions, in both English and Chinese, so visitors
+  see the enhancements without scrolling deep into usage documentation.
+- Removed the now-duplicated inline media from the lower Usage sections; the
+  prose there is unchanged. The gallery adds captions for the Trash panel and
+  retention screenshot and keeps the same six local visuals per language.
+
 ## [1.7.2] — 2026-12-17
 
 ### Changed
