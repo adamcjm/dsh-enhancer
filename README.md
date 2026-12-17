@@ -24,9 +24,9 @@ renaming the package again.
 
 *A running session (`spinner` + count) finishes and turns into a successful-unread check; the waiting and failed-unread badges stay static.*
 
-![Animation: selecting a checkbox, Shift-clicking a range, then choosing archived-only and select-all presets](docs/assets/en/multi-select.gif)
+![Animation: a plain click sets an anchor on row 1, holding Shift and clicking row 3 selects rows 1–3 as a range, then archived-only and select-all presets run](docs/assets/en/multi-select.gif)
 
-*The archived row is shown expanded for illustration; when it is hidden in DSH, **Select archived only** still works and the delete count includes the hidden archived sessions.*
+*The animation shows a plain click setting the anchor on row 1, then holding **Shift** and clicking row 3 to select rows 1–3 as a range. The archived row is shown expanded for illustration; when it is hidden in DSH, **Select archived only** still works and the delete count includes the hidden archived sessions.*
 
 ![English demo of the Trash panel and retention setting](docs/assets/en/trash-retention.png)
 
@@ -246,7 +246,42 @@ be recovered.*
 
 Selection is strictly workspace-scoped: while one workspace is selecting, every
 other workspace keeps its **Select sessions** entry visible but disabled, and
-only the active workspace's visible session rows receive checkboxes.
+only the active workspace's visible, non-blank session rows receive checkboxes.
+
+#### Shift-click range selection
+
+Shift-click selects a contiguous range on the **checkboxes**, in the sidebar order you
+see on screen. A short example with five visible session rows:
+
+1. **Plain-click row 1's checkbox.** Row 1 becomes selected and is remembered as the
+   **anchor** — the starting point for range selection.
+2. **Hold Shift and click row 3's checkbox.** Rows 1, 2 and 3 become selected together:
+   the anchor, the clicked row, and every visible checkbox row in between.
+3. **Still holding Shift, click row 5's checkbox.** Rows 4 and 5 are added, so rows 1–5
+   are now selected. The anchor is still row 1, so each Shift-click extends the range
+   from the same starting row.
+
+How it behaves:
+
+- **Add-only.** Shift-click adds the range to the existing selection. It never unselects
+  rows, never toggles them off and never shrinks a previous range; selected rows outside
+  the new range are kept. To remove one row, plain-click its checkbox. To leave the mode,
+  choose **Cancel selection**.
+- **The anchor is the last plain-clicked checkbox.** A plain click toggles that row and
+  moves the anchor there — even when that plain click deselects the row. Shift-click never
+  moves the anchor.
+- **Direction and order.** The range follows the visible sidebar order and works upward or
+  downward from the anchor. Only rows currently showing a checkbox in the active workspace
+  take part: collapsed sessions, archived rows hidden by the current view, the blank
+  "New session" row, subagent/side rows and all other workspaces are skipped. Expand or
+  reveal those rows first if they should be included.
+- **Presets reset the anchor.** After **Select all in this workspace** or **Select archived
+  only** there is no anchor. The next Shift-click simply selects the row you click and makes
+  it the new anchor. If the previous anchor row no longer has a checkbox (collapsed, hidden
+  or deleted), Shift-click starts a new anchor in the same way.
+- **Click the checkbox, not the title.** A checkbox click never opens a session; clicking a
+  session title still opens it and leaves the selection unchanged. Selection and the anchor
+  live in page memory only — reloading the page exits multi-select.
 
 Once a workspace is selecting, its "…" menu offers these workspace-scoped actions:
 
@@ -259,10 +294,6 @@ Once a workspace is selecting, its "…" menu offers these workspace-scoped acti
   are visible.
 - **Delete selected sessions (n)** shows the live count in the open menu (disabled at n = 0)
   and starts the batch flow described below; **Cancel selection** leaves the mode.
-- **Shift-click** a checkbox selects the contiguous range from the last plain-clicked row to
-  the Shift-clicked row in sidebar order (only rows currently showing checkboxes take part).
-  Repeated Shift-clicks extend or shrink the range from the same anchor; a plain click moves
-  the anchor to that row.
 
 1. Open the workspace row's "…" menu and choose **Select sessions**. The workspace title row
    shows a **Selecting** badge, and only that workspace's visible, non-blank session rows gain
@@ -270,9 +301,10 @@ Once a workspace is selecting, its "…" menu offers these workspace-scoped acti
    unchanged; the blank "New session" row has no checkbox.
    While selecting, the active workspace's menu shows **Delete selected sessions (N)** in
    DSH's danger/error color (button, icon, label and danger hover background).
-2. Tick the checkboxes. Clicking a checkbox toggles the selection without opening the
-   session; clicking a session title still opens it and keeps the selection. Selection state
-   lives in page memory only, so reloading the page leaves the mode.
+2. Tick checkboxes. A plain click toggles only that row; holding Shift while clicking selects a
+   range as described above. Clicking a checkbox never opens the session, and clicking a
+   session title still opens it and keeps the selection. Selection state and the anchor live
+   in page memory only, so reloading the page leaves the mode.
 3. Re-open the same workspace's menu. It now shows **Select all in this workspace**,
    **Select archived only**, **Delete selected sessions (n)** and **Cancel selection** instead
    of **Select sessions**; the open menu updates its count as the selection changes. While

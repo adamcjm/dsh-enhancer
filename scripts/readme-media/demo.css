@@ -186,7 +186,7 @@ button, input { font-family: inherit; }
 .demo-ms-body { flex: 1; min-height: 0; display: flex; align-items: flex-start; gap: 22px; }
 .demo-ms-sidebar { width: 346px; flex: none; padding: 9px 8px 10px; }
 .demo-ms-sidebar .demo-ws-row { height: 34px; }
-.demo-ms-menu-col { flex: 1; min-width: 0; padding-top: 42px; }
+.demo-ms-menu-col { position: relative; flex: 1; min-width: 0; padding-top: 42px; }
 .demo-menu {
   width: 100%; padding: 5px 4px; border-radius: 12px;
   border: 1px solid var(--dsw-alias-border-l2);
@@ -286,3 +286,36 @@ button, input { font-family: inherit; }
 .demo-hidden-example .demo-menu { width: auto; margin-left: 26px; box-shadow: none; }
 .demo-hidden-example .dsh-enh-menu-item { padding: 5px 9px; }
 .demo-hidden-example .demo-tag { margin-left: 4px; }
+
+/* Shift range-selection cues inside the multi-select GIF */
+.demo-session-row.is-click-target {
+  box-shadow: inset 0 0 0 1.5px var(--dsw-alias-state-business-primary);
+}
+.demo-ms-hint {
+  position: absolute; top: 2px; left: 2px; z-index: 2;
+  display: inline-flex; align-items: center; gap: 6px;
+  height: 26px; padding: 0 10px; border-radius: 13px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  background: var(--dsw-alias-bg-layer-2);
+  color: var(--dsw-alias-label-secondary);
+  font-size: 11.5px; font-weight: 600; line-height: 1;
+  box-shadow: 0 6px 16px color-mix(in srgb, var(--dsw-alias-label-primary) 10%, transparent);
+}
+.demo-hint-dot {
+  flex: none; width: 6px; height: 6px; border-radius: 50%;
+  background: var(--dsw-alias-state-business-primary);
+}
+.demo-key {
+  display: inline-flex; align-items: center; justify-content: center;
+  height: 18px; padding: 0 6px; border-radius: 5px;
+  border: 1px solid var(--dsw-alias-border-l3);
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-primary);
+  font-family: inherit; font-size: 11px; font-weight: 700; line-height: 1;
+}
+.demo-anchor-tag {
+  flex: none; margin-left: 6px; height: 16px; padding: 0 5px; border-radius: 8px;
+  font-size: 10px; line-height: 16px; font-weight: 600;
+  background: var(--dsw-alias-state-business-tertiary);
+  color: var(--dsw-alias-state-business-primary);
+}

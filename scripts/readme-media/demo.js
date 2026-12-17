@@ -64,11 +64,15 @@
         bulk: (n) => `Delete selected sessions (${n})`,
         cancel: 'Cancel selection',
         note: 'Only acme-dashboard can be selected while selecting. Other workspaces stay disabled.',
+        hintPlain: 'Plain-click row 1',
+        hintShift: 'Shift',
+        hintShiftClick: '+ click row 3',
+        anchorTag: 'anchor',
         steps: [
-          'Select sessions from the workspace menu — checkboxes appear on this workspace only.',
-          'Click a checkbox: the delete count follows the selection.',
-          'Shift-click the third row: the whole range becomes selected.',
-          'Select archived only: one click replaces the selection with archived sessions.',
+          'Open the workspace menu → Select sessions. Checkboxes appear only on this workspace’s visible rows.',
+          '1. Plain-click the first checkbox: it is selected and becomes the anchor for Shift range selection.',
+          '2. Hold Shift and click the third checkbox: every visible row from the anchor to it is selected.',
+          'Select archived only: a preset replaces the whole selection and clears the anchor.',
           'Select all in this workspace: every eligible main session, archived included.',
           'The selection never leaves this workspace; other workspaces stay disabled.',
         ],
@@ -157,12 +161,16 @@
         bulk: (n) => `删除所选(${n})会话`,
         cancel: '取消多选会话',
         note: '多选期间只有 acme-dashboard 可以勾选，其他工作区的多选保持禁用。',
+        hintPlain: '单击第 1 行',
+        hintShift: 'Shift',
+        hintShiftClick: '+ 点击第 3 行',
+        anchorTag: '锚点',
         steps: [
-          '从工作区菜单进入多选会话——只有本工作区的会话行出现勾选框。',
-          '点击勾选框：删除计数随选择实时更新。',
-          '按住 Shift 点击第三行：整个范围被连续选中。',
-          '只选已归档：一次点击把选择替换为已归档会话。',
-          '全选本工作区：选中全部可选主会话（包含已归档）。',
+          '打开工作区菜单 → 多选会话，只有本工作区可见的会话行出现勾选框。',
+          '1. 普通点击第一个勾选框：选中它，并把它设为 Shift 连选的起点（锚点）。',
+          '2. 按住 Shift 点击第三个勾选框：从锚点到这一行之间的可见行全部选中。',
+          '只选已归档：预设会替换整个选择并清除锚点。',
+          '全选本工作区：选中全部可选主会话，包含已归档。',
           '选择不会跨出本工作区；其他工作区保持禁用。',
         ],
       },
@@ -313,11 +321,19 @@
     const state = msState(frame)
     const has = (index) => state.selected.includes(index)
     const tasks = [L.ms.rows[0], L.ms.rows[1], L.ms.rows[2]]
-    const sessionRow = (index, tag = '') => `
-      <div class="demo-session-row"${has(index) ? ' data-dsh-enh-selected' : ''}>
+    const plainClick = state.step === 1
+    const shiftClick = state.step === 2
+    const sessionRow = (index, tag = '', extra = '') => {
+      const target = (plainClick && index === 0) || (shiftClick && index === 2)
+      return `
+      <div class="demo-session-row${target ? ' is-click-target' : ''}"${has(index) ? ' data-dsh-enh-selected' : ''}>
         <input class="dsh-enh-row-check" type="checkbox" ${has(index) ? 'checked' : ''}>
-        <span class="demo-session-title">${tasks[index]}</span>${tag}
+        <span class="demo-session-title">${tasks[index]}</span>${extra}${tag}
       </div>`
+    }
+    const hint = plainClick
+      ? `<div class="demo-ms-hint"><span class="demo-hint-dot"></span>${L.ms.hintPlain}</div>`
+      : (shiftClick ? `<div class="demo-ms-hint"><kbd class="demo-key">${L.ms.hintShift}</kbd><span>${L.ms.hintShiftClick}</span></div>` : '')
     const n = state.selected.length
     return `
       <div class="demo-multiselect">
@@ -329,13 +345,14 @@
               <span class="demo-caret">▾</span><span class="demo-folder">${ICONS.folder}</span><span class="demo-ws-title">${L.ws.dashboard}</span>
               <span class="dsh-enh-ws-badge">${L.ms.selecting}</span>
             </div>
-            ${sessionRow(0)}
+            ${sessionRow(0, '', plainClick || shiftClick ? `<span class="demo-anchor-tag">${L.ms.anchorTag}</span>` : '')}
             ${sessionRow(1)}
             ${sessionRow(2, `<span class="demo-tag">${L.ms.archived}</span>`)}
             <div class="demo-session-row is-blank">${L.ms.blank}</div>
             ${wsRow({ title: L.ws.notes, badges: [['done', 1]] })}
           </div>
           <div class="demo-ms-menu-col">
+            ${hint}
             <div class="demo-menu">
               <button class="dsh-enh-menu-item" type="button"><span class="dsh-enh-menu-icon">${ICONS.folder}</span><span class="dsh-enh-menu-label">${L.ms.open}</span></button>
               <button class="dsh-enh-menu-item" type="button"><span class="dsh-enh-menu-icon">${ICONS.eye}</span><span class="dsh-enh-menu-label">${L.ms.hide}</span></button>

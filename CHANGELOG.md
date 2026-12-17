@@ -8,6 +8,24 @@ This package is the successor of `@adamcjm/dsh-workspace-visibility`. Its 0.x hi
 not repeated here; it lives in that repository. The rename makes room for further workspace
 menu enhancements without changing the package name again.
 
+## [1.7.4] — 2026-12-17
+
+### Changed
+
+- README (English and Chinese): added a dedicated **Shift-click range
+  selection** / **按住 Shift 连选** section with a worked five-row example and
+  explicit rules — a plain click toggles one row and sets the anchor; Shift-click
+  only adds the visible sidebar range from that anchor (it never unselects or
+  shrinks); repeated Shift-clicks extend from the same anchor; presets reset the
+  anchor; collapsed, hidden, blank, subagent/side and other-workspace rows are
+  excluded; only checkbox clicks select, title clicks open the session.
+- Corrected the earlier wording that claimed a second Shift-click could shrink
+  the range.
+- README multi-select animations (EN/ZH): the plain-click frame now outlines the
+  first row and labels it as the anchor; the Shift frame shows a `Shift` keycap
+  pill (“+ click row 3” / “+ 点击第 3 行”), outlines the target row, and uses
+  clearer step captions. Each phase is now 800 ms for easier reading.
+
 ## [1.7.3] — 2026-12-17
 
 ### Changed
