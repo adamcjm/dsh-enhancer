@@ -25,17 +25,31 @@
       heroSub: 'Workspace status at a glance, a trash you can trust, and multi-select that stays in its lane.',
       heroKicker: 'dsh-enhancer · quality-of-life for DSH',
       heroCards: [
-        { title: 'Workspace status badges', desc: 'Running, waiting, failed-unread and successful-unread counts on every workspace — visible even when collapsed.' },
-        { title: 'Trash retention', desc: '30 days by default. Change it in the Trash tab; expired entries are permanently deleted automatically.' },
-        { title: 'Workspace-scoped multi-select', desc: 'Select all in this workspace, select archived only, or Shift-click a range. Other workspaces stay locked.' },
-        { title: 'Hide & restore workspaces', desc: 'Tuck away noisy workspaces and bring them back from View options whenever you need them.' },
+        { icon: 'spinner', tone: 'ongoing', title: 'Workspace status badges', desc: 'Running, waiting, failed and unread counts on every workspace — even when collapsed.' },
+        { icon: 'folder', tone: 'ongoing', title: 'Open folder', desc: 'Open any workspace’s folder in Finder, Explorer or your file manager.' },
+        { icon: 'eye', tone: 'warning', title: 'Hide & restore workspaces', desc: 'Hide noisy workspaces; bring them back from View options whenever you like.' },
+        { icon: 'trash', tone: 'neutral', title: 'Trash panel & floating entry', desc: 'Restore, permanently delete or empty trash from the Trash tab or floating panel.' },
+        { icon: 'clock', tone: 'ongoing', title: 'Trash retention', desc: '30 days by default. Change it in the Trash tab; expired entries are deleted automatically.' },
+        { icon: 'select', tone: 'ongoing', title: 'Workspace-scoped multi-select', desc: 'Select all, select archived only, or Shift-click a range. Other workspaces stay locked.' },
+        { icon: 'archive', tone: 'danger', title: 'Move & batch delete', desc: 'Move one session or a checked batch to Trash, with child-session choices and running guards.' },
+        { icon: 'info', tone: 'warning', title: 'Compatibility diagnostics', desc: 'Missing optional slots or services are named in the Trash panel, not silently ignored.' },
       ],
+      menu: {
+        title: 'Workspace menu & hidden workspaces',
+        workspaceCard: 'Workspace row menu',
+        viewCard: 'View options',
+        open: 'Open folder',
+        hide: 'Hide workspace',
+        select: 'Select sessions',
+        showHidden: 'Show hidden workspaces (2)',
+        hiddenTag: 'Hidden',
+        unhide: 'Unhide workspace',
+        note: 'Hidden workspaces return to the sidebar; their row menu then offers Unhide workspace.',
+      },
       legend: { running: 'Running', waiting: 'Waiting for you', failed: 'Failed, unread', done: 'Successful, unread' },
-      heroFootnote: 'Illustrative demo page · synthetic data only · rendered with the plugin’s real CSS and SVG glyphs',
       statusTitle: 'Workspace status badges',
       phaseRunning: 'Running — the blue spinner rotates, while an older unread session keeps ✓ at 1.',
       phaseDone: 'Turn finished — the spinner is gone and ✓ becomes 2 (successful unread).',
-      statusFootnote: 'Synthetic demo data · real plugin CSS and glyphs',
       ws: { dashboard: 'acme-dashboard', notes: 'notes-service', billing: 'billing-worker', docs: 'docs-site', mobile: 'mobile-client' },
       ms: {
         title: 'Workspace-scoped multi-select',
@@ -58,7 +72,6 @@
           'Select all in this workspace: every eligible main session, archived included.',
           'The selection never leaves this workspace; other workspaces stay disabled.',
         ],
-        footnote: 'Synthetic demo data · archived row shown expanded for illustration',
       },
       trash: {
         title: 'Trash & retention',
@@ -92,7 +105,6 @@
           saving: 'Saving… the Host sweeps expired entries before it answers.',
           saved: 'Saved as 7 days — the 10-day-old entry is permanently deleted right now.',
         },
-        footnote: 'Synthetic demo data · retention control, explanation and countdowns match the plugin UI',
       },
     },
     zh: {
@@ -106,17 +118,31 @@
       heroSub: '工作区状态一眼可见，回收站可恢复也有期限，多选只待在本工作区里。',
       heroKicker: 'dsh-enhancer · DSH 日常体验增强',
       heroCards: [
-        { title: '工作区状态徽标', desc: '每个工作区标题都显示运行中、等待你处理、失败未读、成功未读的计数，折叠时也照样可见。' },
-        { title: '回收站保留期', desc: '默认保留 30 天，可在插件页按天修改；超过保留期的条目到期自动彻底删除。' },
-        { title: '工作区级多选', desc: '支持全选本工作区、只选已归档、Shift 连选；多选期间其他工作区保持禁用。' },
-        { title: '隐藏与恢复工作区', desc: '把暂时不用的工作区收起来，需要时在视图选项里一键恢复显示。' },
+        { icon: 'spinner', tone: 'ongoing', title: '工作区状态徽标', desc: '每个工作区都显示运行中、等待处理、失败未读、成功未读的计数，折叠时也可见。' },
+        { icon: 'folder', tone: 'ongoing', title: '打开工作区文件夹', desc: '从工作区菜单用 Finder、资源管理器或系统文件管理器打开目录。' },
+        { icon: 'eye', tone: 'warning', title: '隐藏与恢复工作区', desc: '隐藏暂时不用的工作区；需要时在视图选项里重新显示。' },
+        { icon: 'trash', tone: 'neutral', title: '回收站面板与浮动入口', desc: '在回收站标签页或侧栏底部的浮动面板里恢复、永久删除或清空会话。' },
+        { icon: 'clock', tone: 'ongoing', title: '回收站保留期', desc: '默认保留 30 天；在回收站按天修改，到期条目自动彻底删除。' },
+        { icon: 'select', tone: 'ongoing', title: '工作区级多选', desc: '全选本工作区、只选已归档或 Shift 连选；其他工作区保持禁用。' },
+        { icon: 'archive', tone: 'danger', title: '移到回收站与批量删除', desc: '单删或批量移到回收站；可选子会话处理，并拦截运行中的会话。' },
+        { icon: 'info', tone: 'warning', title: '兼容性诊断', desc: '缺失的可选插槽或服务会在回收站面板中明确指出，不再静默失效。' },
       ],
+      menu: {
+        title: '工作区菜单与隐藏工作区',
+        workspaceCard: '工作区行菜单',
+        viewCard: '视图选项',
+        open: '打开文件夹',
+        hide: '隐藏工作区',
+        select: '多选会话',
+        showHidden: '显示隐藏工作区 (2)',
+        hiddenTag: '已隐藏',
+        unhide: '取消隐藏工作区',
+        note: '隐藏的工作区会回到侧栏，行菜单随后显示「取消隐藏工作区」。',
+      },
       legend: { running: '运行中', waiting: '等待你处理', failed: '失败未读', done: '成功未读' },
-      heroFootnote: '示意图 · 仅使用虚构脱敏数据 · 采用插件真实 CSS 与 SVG 图标渲染',
       statusTitle: '工作区状态徽标',
       phaseRunning: '运行中——蓝色圆环持续旋转；另一个未读会话的 ✓ 保持 1。',
       phaseDone: '本轮完成——spinner 消失，✓ 变为 2（成功未读）。',
-      statusFootnote: '脱敏演示数据 · 插件真实 CSS 与 SVG 图标',
       ws: { dashboard: 'acme-dashboard', notes: 'notes-service', billing: 'billing-worker', docs: 'docs-site', mobile: 'mobile-client' },
       ms: {
         title: '工作区级多选',
@@ -139,7 +165,6 @@
           '全选本工作区：选中全部可选主会话（包含已归档）。',
           '选择不会跨出本工作区；其他工作区保持禁用。',
         ],
-        footnote: '脱敏演示数据 · 为便于说明，图中已归档行以展开状态展示',
       },
       trash: {
         title: '回收站与保留期',
@@ -173,7 +198,6 @@
           saving: '保存中……Host 会先清理到期条目，再返回保存结果。',
           saved: '已保存为 7 天——移入回收站 10 天的条目现在被立即彻底删除。',
         },
-        footnote: '脱敏演示数据 · 保留期控件、说明文案与倒计时均与插件界面一致',
       },
     },
   }[lang]
@@ -192,6 +216,8 @@
     trash: '<svg viewBox="0 0 16 16" width="16" height="16" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.2"><path d="M2.8 4.2h10.4M6.3 2.5h3.4M4.2 4.2l.6 8.2c.05.6.55 1.1 1.15 1.1h4.1c.6 0 1.1-.5 1.15-1.1l.6-8.2"/><path d="M6.6 6.6v4.2M9.4 6.6v4.2"/></svg>',
     search: '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.3"><circle cx="7" cy="7" r="4.2"/><path d="m10.2 10.2 3 3"/></svg>',
     gear: '<svg viewBox="0 0 16 16" width="16" height="16" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.2"><circle cx="8" cy="8" r="2.2"/><path d="M8 1.8v1.5M8 12.7v1.5M1.8 8h1.5M12.7 8h1.5M3.6 3.6l1.1 1.1M11.3 11.3l1.1 1.1M12.4 3.6l-1.1 1.1M4.7 11.3l-1.1 1.1"/></svg>',
+    clock: '<svg viewBox="0 0 16 16" width="16" height="16" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.2"><circle cx="8" cy="8" r="5.6"/><path d="M8 4.8V8l2.1 1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    info: '<svg viewBox="0 0 16 16" width="16" height="16" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.2"><circle cx="8" cy="8" r="5.6"/><path d="M8 7.4v3.4" stroke-linecap="round" stroke-width="1.5"/><circle cx="8" cy="5.1" r=".8" fill="currentColor" stroke="none"/></svg>',
   }
 
   /** Same ordering as WORKSPACE_STATUS_DEFS in lib/client.js. */
@@ -221,11 +247,9 @@
     </div>`
 
   function renderHero() {
-    const cardIcons = ['spinner', 'trash', 'select', 'eye']
-    const cardStates = ['ongoing', 'done', 'ongoing', 'warning']
-    const cards = L.heroCards.map((card, index) => `
+    const cards = L.heroCards.map((card) => `
       <div class="demo-feature">
-        <span class="demo-feature-icon icon-${cardStates[index]}">${cardIcons[index] === 'spinner' ? ICONS.spinner : ICONS[cardIcons[index]]}</span>
+        <span class="demo-feature-icon icon-${card.tone}">${ICONS[card.icon]}</span>
         <div><p class="demo-feature-title">${card.title}</p><p class="demo-feature-desc">${card.desc}</p></div>
       </div>`).join('')
     const legend = `<span class="demo-legend-item"><span class="dsh-enh-ws-status-icon" data-state="ongoing">${ICONS.spinner}</span>${L.legend.running}</span>`
@@ -258,7 +282,6 @@
             <div class="demo-hero-legend">${legend}</div>
           </main>
         </div>
-        <div class="demo-footnote">${L.heroFootnote}</div>
       </div>`
   }
 
@@ -274,7 +297,6 @@
           ${wsRow({ title: L.ws.billing, badges: [['failed', 1]] })}
         </div>
         <div class="demo-phase">${running ? L.phaseRunning : L.phaseDone}</div>
-        <div class="demo-footline">${L.statusFootnote}</div>
       </div>`
   }
 
@@ -326,7 +348,6 @@
           </div>
         </div>
         <div class="demo-phase">${L.ms.steps[state.step]}</div>
-        <div class="demo-footline">${L.ms.footnote}</div>
       </div>`
   }
 
@@ -397,7 +418,6 @@
         <div class="demo-trash-card">
           ${trashCard({ draft: '30', saved: 30, dirty: false, saving: false, rows: staticRows })}
         </div>
-        <div class="demo-footline">${L.trash.footnote}</div>
       </div>`
   }
 
@@ -435,7 +455,43 @@
           ${trashCard({ draft, saved, dirty, saving, rows })}
         </div>
         <div class="demo-phase">${phase}</div>
-        <div class="demo-footline">${L.trash.footnote}</div>
+      </div>`
+  }
+
+  function renderWorkspaceMenu() {
+    return `
+      <div class="demo-workspace-menu">
+        <div class="demo-gif-top"><span class="demo-chip">${L.brand}</span><span class="demo-gif-title">${L.menu.title}</span></div>
+        <div class="demo-menu-scene-body">
+          <div class="demo-sidebar-panel demo-menu-panel">
+            <div class="demo-section-label">${L.workspaces}</div>
+            <div class="demo-ws-row is-current">
+              <span class="demo-caret">▾</span><span class="demo-folder">${ICONS.folder}</span><span class="demo-ws-title">${L.ws.dashboard}</span>
+              ${cluster([['running', 1], ['done', 2]])}
+              <span class="demo-dots">…</span>
+            </div>
+            <div class="demo-menu demo-ws-menu">
+              <button class="dsh-enh-menu-item" type="button"><span class="dsh-enh-menu-icon">${ICONS.folder}</span><span class="dsh-enh-menu-label">${L.menu.open}</span></button>
+              <button class="dsh-enh-menu-item" type="button"><span class="dsh-enh-menu-icon">${ICONS.eye}</span><span class="dsh-enh-menu-label">${L.menu.hide}</span></button>
+              <button class="dsh-enh-menu-item" type="button"><span class="dsh-enh-menu-icon">${ICONS.select}</span><span class="dsh-enh-menu-label">${L.menu.select}</span></button>
+            </div>
+            ${wsRow({ title: L.ws.notes, badges: [['done', 1]] })}
+            ${wsRow({ title: L.ws.billing, badges: [['failed', 1]] })}
+          </div>
+          <div class="demo-side-panel demo-view-panel">
+            <div class="demo-section-label">${L.menu.viewCard}</div>
+            <div class="demo-view-toggle">
+              <span class="demo-view-icon">${ICONS.eye}</span><span>${L.menu.showHidden}</span><span class="demo-switch" aria-hidden="true"></span>
+            </div>
+            <p class="demo-view-note">${L.menu.note}</p>
+            <div class="demo-hidden-example">
+              <div class="demo-ws-row"><span class="demo-caret">▸</span><span class="demo-folder">${ICONS.folder}</span><span class="demo-ws-title">old-prototype</span><span class="demo-tag">${L.menu.hiddenTag}</span></div>
+              <div class="demo-menu">
+                <button class="dsh-enh-menu-item" type="button"><span class="dsh-enh-menu-icon">${ICONS.eye}</span><span class="dsh-enh-menu-label">${L.menu.unhide}</span></button>
+              </div>
+            </div>
+          </div>
+        </div>
       </div>`
   }
 
@@ -443,6 +499,7 @@
 
   window.__renderFrame = function renderFrame(frame, total) {
     if (scene === 'hero') root.innerHTML = renderHero()
+    else if (scene === 'workspace-menu') root.innerHTML = renderWorkspaceMenu()
     else if (scene === 'status') root.innerHTML = renderStatus(frame)
     else if (scene === 'multiselect') root.innerHTML = renderMultiSelect(frame)
     else if (scene === 'trash') root.innerHTML = renderTrashStatic()

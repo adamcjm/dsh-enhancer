@@ -10,9 +10,9 @@ everyday operations the shipped workspace menus are missing. It is deliberately 
 after the *area* rather than one feature, so new menu enhancements can be added without
 renaming the package again.
 
-![dsh-enhancer overview: synthetic demo sidebar with workspace status badges](docs/assets/en/hero.png)
+![dsh-enhancer overview: workspace status badges and all sidebar enhancements](docs/assets/en/hero.png)
 
-*Illustrative overview, rendered from a standalone demo page with fictional workspaces and sessions (`acme-dashboard`, `notes-service`, …) using the plugin's real CSS and SVG glyphs. No real workspace, session or user data is shown.*
+*Overview: workspace status badges, open folder, hide & restore, trash & retention, workspace-scoped multi-select, and compatibility diagnostics.*
 
 Today it ships these workspace and sidebar enhancements:
 
@@ -122,6 +122,10 @@ unaffected by renaming the workspace (`rename` only changes the display title).
 2. **Sidebar → View options → Show hidden workspaces (N)** — a persisted switch that reveals
    every hidden workspace; the label carries the current hidden count.
 
+![Workspace menu and View options: Open folder, Hide workspace, Select sessions, Show hidden workspaces](docs/assets/en/workspace-menu.png)
+
+*The workspace row menu adds **Open folder**, **Hide workspace** and **Select sessions**; **View options → Show hidden workspaces (N)** brings hidden workspaces back, and their row menu then offers **Unhide workspace**.*
+
 Hidden ids live on the Host in `$DSH_HOME/storages/dsh-enhancer.json`. The browser keeps no
 copy: it fetches the state once, then receives every change over an SSE stream
 (`/dsh-enhancer/stream`), so Desktop and `dsh web` (two Host processes sharing one
@@ -206,7 +210,7 @@ be recovered.*
 
 ![Animation: changing retention from 30 to 7 days updates the explanation and immediately deletes an overdue entry](docs/assets/en/trash-retention.gif)
 
-*Retention illustration with synthetic data. The GIF shows the 30 → 7 day change: until **Save** is pressed the explanation still shows 30 days; after saving, the Host sweeps immediately, the 10-day-old entry disappears and the remaining countdowns become 4 and 6 days.*
+*The GIF shows the 30 → 7 day change: until **Save** is pressed the explanation still shows 30 days; after saving, the Host sweeps immediately, the 10-day-old entry disappears and the remaining countdowns become 4 and 6 days.*
 
 - Entries count from the manifest's `deletedAt`. Purging a parent group expires its
   child entries with it. An entry without a readable date is left alone.
@@ -250,7 +254,7 @@ Once a workspace is selecting, its "…" menu offers these workspace-scoped acti
 
 ![Animation: selecting a checkbox, Shift-clicking a range, then choosing archived-only and select-all presets](docs/assets/en/multi-select.gif)
 
-*Animation with synthetic data. The archived row is shown expanded for illustration; when it is hidden in DSH, **Select archived only** still works and the delete count includes the hidden archived sessions.*
+*The archived row is shown expanded for illustration; when it is hidden in DSH, **Select archived only** still works and the delete count includes the hidden archived sessions.*
 
 1. Open the workspace row's "…" menu and choose **Select sessions**. The workspace title row
    shows a **Selecting** badge, and only that workspace's visible, non-blank session rows gain
@@ -297,7 +301,7 @@ the meaning, colour only reinforces it:
 
 ![Animation: workspace status badges — the blue spinner rotates while running, then becomes a green unread check with count 2](docs/assets/en/workspace-status.gif)
 
-*Animation with synthetic data: a running session (`spinner` + count) finishes and turns into a successful-unread check; the waiting and failed-unread badges stay static.*
+*A running session (`spinner` + count) finishes and turns into a successful-unread check; the waiting and failed-unread badges stay static.*
 
 | Badge (icon + count) | Meaning | Source of truth |
 | --- | --- | --- |

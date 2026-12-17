@@ -27,10 +27,11 @@ const sleep = (ms) => new Promise((resolvePromise) => setTimeout(resolvePromise,
 const LANGS = ['en', 'zh']
 const SCENES = [
   { name: 'hero', scene: 'hero', width: 1200, height: 720, dpr: 2, kind: 'png' },
-  { name: 'workspace-status', scene: 'status', width: 640, height: 420, dpr: 1, kind: 'gif', frames: 24, duration: 100 },
-  { name: 'multi-select', scene: 'multiselect', width: 760, height: 470, dpr: 1, kind: 'gif', frames: 30, duration: 140 },
-  { name: 'trash-retention', scene: 'trash', width: 900, height: 520, dpr: 2, kind: 'png' },
-  { name: 'trash-retention', scene: 'trash-gif', width: 760, height: 600, dpr: 1, kind: 'gif', frames: 26, duration: 140 },
+  { name: 'workspace-menu', scene: 'workspace-menu', width: 880, height: 380, dpr: 2, kind: 'png' },
+  { name: 'workspace-status', scene: 'status', width: 640, height: 300, dpr: 1, kind: 'gif', frames: 24, duration: 100 },
+  { name: 'multi-select', scene: 'multiselect', width: 760, height: 440, dpr: 1, kind: 'gif', frames: 30, duration: 140 },
+  { name: 'trash-retention', scene: 'trash', width: 900, height: 500, dpr: 2, kind: 'png' },
+  { name: 'trash-retention', scene: 'trash-gif', width: 760, height: 560, dpr: 1, kind: 'gif', frames: 26, duration: 140 },
 ]
 
 function extractPluginCss(clientSource) {

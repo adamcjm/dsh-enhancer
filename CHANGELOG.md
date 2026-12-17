@@ -8,6 +8,25 @@ This package is the successor of `@adamcjm/dsh-workspace-visibility`. Its 0.x hi
 not repeated here; it lives in that repository. The rename makes room for further workspace
 menu enhancements without changing the package name again.
 
+## [1.7.2] — 2026-12-17
+
+### Changed
+
+- README media refresh: removed the in-image “illustrative / synthetic demo data”
+  footer lines from every screenshot, GIF and menu illustration; captions now
+  describe the feature rather than the fixture.
+- The overview hero now carries eight feature cards covering every enhancement
+  in one consistent layout for both languages: workspace status badges, open
+  folder, hide & restore workspaces, the Trash panel and floating entry, trash
+  retention, workspace-scoped multi-select, move & batch delete, and
+  compatibility diagnostics.
+- Added a sanitized `workspace-menu.png` (EN/ZH) illustrating **Open folder**,
+  **Hide workspace**, **Select sessions**, **View options → Show hidden
+  workspaces** and **Unhide workspace**.
+- Trimmed empty space from the status, multi-select and retention GIFs and the
+  Trash screenshot. English and Chinese assets use identical scene structure,
+  canvas sizes, animation timings and feature ordering.
+
 ## [1.7.1] — 2026-12-17
 
 ### Added
