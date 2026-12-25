@@ -241,12 +241,12 @@ Shift 连选作用于会话行首的 **checkbox**，按侧栏当前显示顺序�
 
 ### 兼容性诊断
 
-缺少可选 slot 或可选服务时，插件会报告出来，而不是静默失效：控制台打印 `[dsh-enhancer]` 警告；回收站面板可用时，相同消息还会列在面板底部的 **兼容性诊断** 区块。标题标明已验证目标 DSH 版本（`0.3.0-rc.3`），每条诊断写明未命中的 slot 或注入点，例如 `workspaces.list unavailable; hide is disabled`、`sessions.list unavailable; trash filtering is off`、`slots unavailable; trash UI is off`、`uiSession.sessionStatus unavailable; workspace status badges are off`、`MutationObserver unavailable; menu entries are off`。依赖齐全的功能继续运行。临时同步警告（例如带 HTTP 原因的 Host 请求失败）也会通过同一机制收集，重复消息自动去重。若 `plugins.tab` slot 本身不可用，就没有回收站标签页可显示该区块，此时控制台警告就是诊断入口。
+缺少可选 slot 或可选服务时，插件会报告出来，而不是静默失效：控制台打印 `[dsh-enhancer]` 警告；回收站面板可用时，相同消息还会列在面板底部的 **兼容性诊断** 区块。标题标明已验证目标 DSH 版本（`0.4.0-alpha.1`），每条诊断写明未命中的 slot 或注入点，例如 `workspaces.list unavailable; hide is disabled`、`sessions.list unavailable; trash filtering is off`、`slots unavailable; trash UI is off`、`uiSession.sessionStatus unavailable; workspace status badges are off`、`MutationObserver unavailable; menu entries are off`。依赖齐全的功能继续运行。临时同步警告（例如带 HTTP 原因的 Host 请求失败）也会通过同一机制收集，重复消息自动去重。若 `plugins.tab` slot 本身不可用，就没有回收站标签页可显示该区块，此时控制台警告就是诊断入口。
 
 ## 主题
 
-注入 UI 的颜色全部来自 `@deepseek-ai/dsh-client-ui-theme@0.3.0-rc.3` 的 `--dsw-*` 语义 token。
-没有固定浅色/深色颜色、没有暗色专属 fallback，也不自行检测主题：DSH 把浅色、深色和跟随系统的
+注入 UI 的颜色全部来自 `@deepseek-ai/dsh-client-ui-theme@0.4.0-alpha.1` 的 `--dsw-*` 语义 token
+（三张基础样式表与仓库内 rc.3 fixture 字节一致）。没有固定浅色/深色颜色、没有暗色专属 fallback，也不自行检测主题：DSH 把浅色、深色和跟随系统的
 结果解析到 `body` / `body[data-ds-dark-theme]` 的 CSS 变量上，所以运行中切换主题时，插件控件
 无需刷新页面或重新注册即可更新。
 
@@ -257,8 +257,8 @@ label、layer、border、danger、warning 等语义 token 配对；主要按钮�
 `--dsw-alias-button-primary-fill` 与 `--dsw-alias-label-primary-foreground`。
 
 `node test/theme.mjs`（已接入 `npm test`）会截取 `apply()` 实际注入的样式表，对其中每个引用的
-token 在 `test/fixtures/dsh-0.3.0-rc.3/theme/` 随仓库保存的 DSH 0.3.0-rc.3 主题表中核验，并在
-浅/深两套调色板下计算关键表面的 WCAG 对比度。本机存在可读的 0.3.0-rc.3 安装时，还会用安装的
+token 在 `test/fixtures/dsh-0.3.0-rc.3/theme/` 随仓库保存的 DSH 0.3.0-rc.3 主题表中核验（与
+0.4.0-alpha.1 的主题表字节一致），并在浅/深两套调色板下计算关键表面的 WCAG 对比度。本机存在可读的 0.3.0-rc.3 安装时，还会用安装的
 主题表核验 fixture 哈希。该测试是基于 token 与对比度的计算检查，不是基于截图的视觉回归测试。
 
 ## 实现原理
@@ -266,9 +266,9 @@ token 在 `test/fixtures/dsh-0.3.0-rc.3/theme/` 随仓库保存的 DSH 0.3.0-rc.
 - **隐藏**不碰 DOM：插件包装 `workspaces.list` 客户端模型（`getSnapshot`/`subscribe`），投影出过滤后的
   快照，侧边栏、搜索结果和 Hero 工作区选择器因此在一处统一生效。隐藏工作区名下的会话被并入一个
   *仅视图层* 的归档集合，避免自带分组把它们甩进 "Ungrouped" —— 归档集合本身不会被写入。
-- **菜单项**是 DOM 追加。DSH 0.3.0-rc.3 里工作区行菜单和视图选项菜单都是硬编码数组、没有 slot，
-  所以插件克隆自带菜单项的 class 追加条目，并用 `MutationObserver` 在菜单打开后找到 portal。
-  多选模式也用同一座桥：在活动工作区的非空白会话行首插入 checkbox、给它标题行加「多选模式」徽标，
+- **菜单项**是 DOM 追加。插件识别渲染出的工作区行菜单和视图选项菜单（同时支持 DSH 0.4 的
+  `编辑工作区…` 和旧版 `重命名` 文案），克隆自带菜单项的 class 追加条目，并用
+  `MutationObserver` 在菜单打开后找到 portal。多选模式也用同一座桥：在活动工作区的非空白会话行首插入 checkbox、给它标题行加「多选模式」徽标，
   并在 React 重绘后补回；活动工作区菜单还提供「全选本工作区」「只选已归档」，Shift 点击 checkbox 从
   上次单击行连选。工作区状态徽标同样由这座桥根据订阅的 `uiSession.sessionStatus` 与
   `workspace.sessionIds` 计算计数，插在 `projectText` 标题容器之后、悬停操作按钮之前，并跟随工作区
@@ -304,16 +304,19 @@ dsh plugin --profile <profile> add @adamcjm/dsh-enhancer
 
 ## 兼容性
 
-- 声明并针对 DSH `0.3.0-rc.3` 验证：`"engines": { "dsh": "^0.3.0-rc.3" }`。按 SemVer 与
-  semver 7.x 的语义，该范围接受 `0.3.0-rc.3`、之后的 `0.3.0` 预发布版、`0.3.0` 以及后续
-  `0.3.x`；排除 `0.3.0-rc.2`、`0.2.x` 和 `0.4.0`。三张主题样式表与 rc.2 字节一致。
-- 针对 0.3.0-rc.3 的兼容性核对覆盖：Host 服务 `workspaceRegistry`、`sessionPersistence`、
-  `sessionController`、`agents`、`webServer`；客户端模型 `workspaces.list`（含
-  `phase: 'ready'` 基线）、`sessions.list` 与 `sessions.refresh()`、locale 服务、slots API，
-  以及 `plugins.tab` / `sidebar.footer.action` / `shell.overlay` /
-  `sidebar.workspaces.session.menu.item` 插槽、`uiSession.sessionStatus` 阅读表
+- 声明并针对 DSH `0.4.0-alpha.1` 验证：`"engines": { "dsh": "^0.4.0-alpha.1" }`。按 SemVer 与
+  semver 7.x 的语义，该范围接受 `0.4.0-alpha.1`、之后的 `0.4.0` 预发布版、`0.4.0` 以及后续
+  `0.4.x`；排除 `0.4.0-alpha.0`、`0.3.x` 和 `0.5.0`。三张主题样式表与 rc.3 fixture 字节一致。
+- 针对 0.4.0-alpha.1 的兼容性核对：适用的 rc.3 / rc.4 升级指南条目均未触及本插件使用的接口。
+  Host 服务 `workspaceRegistry`（基于 environments 的 `environments.mainDirectory`、
+  attach/detach 与 archive/pin 方法）、`sessionPersistence`、`sessionController`、`agents`、
+  `webServer`；客户端模型 `workspaces.list`（含 `phase: 'ready'` 基线）、`sessions.list` 与
+  `sessions.refresh()`、locale 服务、slots API，以及 `plugins.tab` / `sidebar.footer.action` /
+  `shell.overlay` / `sidebar.workspaces.session.menu.item` 插槽、`uiSession.sessionStatus` 阅读表
   （`getSnapshot()` / `subscribe()`）经可选的 `uiSession` / `uiSession.sessionStatus`
-  子作用域注入，以及 `--dsw-*` 主题 token。
+  子作用域注入，以及 `--dsw-*` 主题 token。打开文件夹路由改用
+  `environments.mainDirectory(workspace.defaultEnvironmentId)` 并直接检查目录存在，因为
+  DSH 0.4 已移除 `Workspace.path` 与 `Workspace.status()`。
 - Host 进程 Node.js 20+。
 - macOS / Windows / Linux。「打开文件夹」需要桌面会话；无头 Host 会返回 `open-failed`。
 - 打开动作发生在**提供页面的那个 Host** 上。Host 在远程时，文件管理器会开在远端（或失败），

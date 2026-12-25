@@ -368,7 +368,7 @@ running, waiting or unread, the cluster disappears.
 Missing optional slots or services are reported instead of failing silently. The plugin
 logs `[dsh-enhancer]` warnings to the console and, when the Trash panel is available, lists
 the same messages in a **Compatibility diagnostics** block at the bottom of that panel. Its
-heading names the verified DSH target (`0.3.0-rc.3`) and every entry names the missed slot
+heading names the verified DSH target (`0.4.0-alpha.1`) and every entry names the missed slot
 or injection point — for example `workspaces.list unavailable; hide is disabled`,
 `sessions.list unavailable; trash filtering is off`, `slots unavailable; trash UI is off`,
 `uiSession.sessionStatus unavailable; workspace status badges are off`, or
@@ -381,7 +381,8 @@ the console warning is the diagnostic.
 ## Themes
 
 Every color in the injected UI is a DSH semantic `--dsw-*` token from
-`@deepseek-ai/dsh-client-ui-theme@0.3.0-rc.3`. There are no fixed light or dark colors, no
+`@deepseek-ai/dsh-client-ui-theme@0.4.0-alpha.1` (the three sheets are byte-identical to the
+vendored rc.3 fixture). There are no fixed light or dark colors, no
 dark-only fallbacks and no private theme detection: DSH resolves light, dark and system
 selection into the CSS variables on `body` / `body[data-ds-dark-theme]`, so changing the
 theme at runtime updates the plugin's controls without reloading the page or re-registering
@@ -398,10 +399,11 @@ primary buttons and the count badge use `--dsw-alias-button-primary-fill` with
 
 `node test/theme.mjs` (part of `npm test`) captures the stylesheet that `apply()` really
 injects, checks every referenced token against the DSH 0.3.0-rc.3 theme sheets vendored in
-`test/fixtures/dsh-0.3.0-rc.3/theme/`, and computes WCAG contrast for the key surfaces in both
-palettes. When a readable local 0.3.0-rc.3 installation is present it also verifies the fixture
-hashes against the installed theme sheets. This is a computed token/contrast check, not a
-screenshot-based visual regression suite.
+`test/fixtures/dsh-0.3.0-rc.3/theme/` (byte-identical to the 0.4.0-alpha.1 sheets), and computes
+WCAG contrast for the key surfaces in both palettes. When a readable local 0.3.0-rc.3
+installation is present it also verifies the fixture hashes against the installed theme
+sheets. This is a computed token/contrast check, not a screenshot-based visual regression
+suite.
 
 ## How it works
 
@@ -410,10 +412,10 @@ screenshot-based visual regression suite.
   results and the Hero workspace picker all hide the workspace from one place. Sessions
   belonging to a hidden workspace are unioned into a *view-only* archived set so the shipped
   grouping cannot trail them into "Ungrouped" — nothing is written to the archive.
-- **Menu entries** are DOM additions. The shipped Workspace row menu and View options menu
-  are hardcoded arrays with no slot in DSH 0.3.0-rc.3, so the plugin appends entries that
-  clone the shipped item's own classes. A `MutationObserver` finds the menu portal after it
-  opens. In multi-select mode the same bridge inserts a leading checkbox into the active
+- **Menu entries** are DOM additions. The plugin recognises the rendered Workspace row menu
+  and View options menu (including both DSH 0.4's `Edit workspace…` and older `Rename` copy)
+  and appends entries that clone the shipped item's own classes. A `MutationObserver` finds
+  the menu portal after it opens. In multi-select mode the same bridge inserts a leading checkbox into the active
   workspace's non-blank session rows and a **Selecting** badge into its title row,
   re-attaching them after React repaints. The workspace status bridge computes per-workspace
   counts from `workspace.sessionIds` plus the subscribed `uiSession.sessionStatus` table,
@@ -456,19 +458,22 @@ Migration details:
 
 ## Compatibility
 
-- DSH `0.3.0-rc.3` is the declared and verified target:
-  `"engines": { "dsh": "^0.3.0-rc.3" }`. Per SemVer/semver 7.x that range accepts
-  `0.3.0-rc.3`, later `0.3.0` prereleases, `0.3.0` and later `0.3.x` releases; it excludes
-  `0.3.0-rc.2`, `0.2.x` and `0.4.0`.
-- Compatibility work for 0.3.0-rc.3 (the three theme sheets are byte-identical to
-  rc.2; the fixture now records rc.3): Host services `workspaceRegistry`, `sessionPersistence`,
+- DSH `0.4.0-alpha.1` is the declared and verified target:
+  `"engines": { "dsh": "^0.4.0-alpha.1" }`. Per SemVer/semver 7.x that range accepts
+  `0.4.0-alpha.1`, later `0.4.0` prereleases, `0.4.0` and later `0.4.x` releases; it excludes
+  `0.4.0-alpha.0`, `0.3.x` and `0.5.0`.
+- Compatibility work for 0.4.0-alpha.1 (the three theme sheets are byte-identical to the
+  rc.3 fixture): the applicable rc.3/rc.4 upgrade-guide items do not touch this plugin's
+  surfaces. Runtime verification covers the environment-based `workspaceRegistry`
+  (`environments.mainDirectory`, attach/detach and archive/pin methods), `sessionPersistence`,
   `sessionController`, `agents` and `webServer`; client model `workspaces.list` (including its
   `phase: 'ready'` baseline), `sessions.list` plus `sessions.refresh()`, locale service, slots
   API and the `plugins.tab` / `sidebar.footer.action` / `shell.overlay` /
   `sidebar.workspaces.session.menu.item` slots; the `uiSession.sessionStatus` reading
   table (`getSnapshot()` / `subscribe()`) through an optional `uiSession` /
-  `uiSession.sessionStatus` child-scope injection; `--dsw-*`
-  theme tokens.
+  `uiSession.sessionStatus` child-scope injection; `--dsw-*` theme tokens. The open-folder
+  route uses `environments.mainDirectory(workspace.defaultEnvironmentId)` and a direct
+  directory check because DSH 0.4 removed `Workspace.path` and `Workspace.status()`.
 - Node.js 20+ in the Host process.
 - macOS, Windows and Linux. "Open folder" requires a desktop session; on a headless Host the
   route answers with `open-failed`.

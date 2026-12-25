@@ -511,6 +511,8 @@ equal('mergeArchived dedupes and keeps base order', t.mergeArchived(['a', 'b'], 
  * ------------------------------------------------------------------ */
 equal('recognizes the shipped workspace menu (zh)', t.menuKindFromText('重命名删除工作区'), 'workspace')
 equal('recognizes the shipped workspace menu (en)', t.menuKindFromText('RenameDelete workspace'), 'workspace')
+equal('recognizes the DSH 0.4 workspace menu (zh)', t.menuKindFromText('编辑工作区…删除工作区'), 'workspace')
+equal('recognizes the DSH 0.4 workspace menu (en)', t.menuKindFromText('Edit workspace…Delete workspace'), 'workspace')
 equal('recognizes the shipped view options menu (zh)', t.menuKindFromText('分组方式按工作区'), 'viewOptions')
 equal('recognizes the shipped view options menu (en)', t.menuKindFromText('Group byWorkspace'), 'viewOptions')
 equal('unknown menu text is ignored', t.menuKindFromText('Copy Session ID'), null)
@@ -928,7 +930,7 @@ equal('unknown menu text is ignored', t.menuKindFromText('Copy Session ID'), nul
     'retention.dirty': '保存后生效',
     'retention.invalid': '请输入大于 0 的整数天数。',
     'error.retention-invalid': '请输入大于 0 的整数天数',
-    'diagnostics.title': '兼容性诊断（已验证目标 DSH 0.3.0-rc.3）',
+    'diagnostics.title': '兼容性诊断（已验证目标 DSH 0.4.0-alpha.1）',
     'diagnostics.hint': '以下功能或注入点未在当前 DSH 中命中，其余功能继续运行：',
     'time.justNow': '刚刚',
     'time.minutesAgo': '{n} 分钟前',
@@ -1163,7 +1165,7 @@ equal('unknown menu text is ignored', t.menuKindFromText('Copy Session ID'), nul
   ui.noteDiagnostic('slots 不可用：会话回收站 UI 未启用 / slots unavailable; trash UI is off')
   const diagPanel = JSON.stringify(test.TrashPanel({ ui: ui, t: translate }))
   check('the trash panel shows captured compatibility diagnostics with the verified DSH target',
-    diagPanel.includes('兼容性诊断（已验证目标 DSH 0.3.0-rc.3）') && diagPanel.includes('slots 不可用：会话回收站 UI 未启用'))
+    diagPanel.includes('兼容性诊断（已验证目标 DSH 0.4.0-alpha.1）') && diagPanel.includes('slots 不可用：会话回收站 UI 未启用'))
   ui.noteDiagnostic('slots 不可用：会话回收站 UI 未启用 / slots unavailable; trash UI is off')
   check('duplicate compatibility diagnostics are deduplicated', ui.getDiagnostics().length === 1)
 }

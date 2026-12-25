@@ -499,6 +499,37 @@ try {
     instance.dispose()
   }
 
+  // J2. DSH 0.4 removed Workspace.path/status(): resolve the default environment.
+  {
+    const dir = await caseDir('case-j2')
+    const projectDir = join(dir, 'project')
+    await mkdir(projectDir, { recursive: true })
+    process.env.DSH_HOME = dir
+    const envRegistry = {
+      environments: {
+        mainDirectory: (id) => {
+          if (id === 'env-open') return projectDir
+          if (id === 'env-gone') return join(dir, 'missing-project')
+          throw new Error('unknown environment')
+        },
+      },
+      get: (id) => {
+        if (id === 'w-env') return { id, defaultEnvironmentId: 'env-open', title: 'env' }
+        if (id === 'w-env-gone') return { id, defaultEnvironmentId: 'env-gone', title: 'env gone' }
+        return undefined
+      },
+    }
+    const instance = mount({ registry: envRegistry })
+    const response = await call(instance.route, 'POST', '/open-workspace', { workspaceId: 'w-env' })
+    check('0.4 environment workspace open answers 200', response.statusCode === 200, String(response.statusCode))
+    equal('0.4 environment workspace opens its main directory', instance.opened, [projectDir])
+    const gone = await call(instance.route, 'POST', '/open-workspace', { workspaceId: 'w-env-gone' })
+    check('0.4 missing environment directory answers 409', gone.statusCode === 409, String(gone.statusCode))
+    equal('0.4 missing environment directory reports missing-dir', JSON.parse(gone.body).error, 'missing-dir')
+    equal('0.4 missing environment directory is not opened', instance.opened, [projectDir])
+    instance.dispose()
+  }
+
   // K. A deleted directory is refused instead of spawning a raw OS dialog.
   {
     const dir = await caseDir('case-k')

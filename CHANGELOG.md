@@ -8,6 +8,19 @@ This package is the successor of `@adamcjm/dsh-workspace-visibility`. Its 0.x hi
 not repeated here; it lives in that repository. The rename makes room for further workspace
 menu enhancements without changing the package name again.
 
+## [1.7.5] — 2026-12-25
+
+### Changed
+
+- Declared and verified support for DSH `0.4.0-alpha.1`
+  (`engines.dsh: ^0.4.0-alpha.1`).
+- Open-folder now resolves a workspace's main directory through
+  `workspaceRegistry.environments.mainDirectory(workspace.defaultEnvironmentId)`
+  and checks that directory directly, because DSH 0.4 removed `Workspace.path`
+  and `Workspace.status()`.
+- Workspace-menu detection accepts DSH 0.4's `Edit workspace…` / `编辑工作区…`
+  action alongside the older `Rename` / `重命名` copy.
+
 ## [1.7.4] — 2026-12-17
 
 ### Changed
